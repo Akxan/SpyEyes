@@ -363,14 +363,17 @@ class TestInvestigateBlocks:
     def texts(self, blocks):
         out = []
         for b in blocks:
-            out += [c.text for row in b.rows for c in row] if isinstance(b, gt._TableBlock) else [b.text]
+            if isinstance(b, gt._TableBlock):
+                out += [c.text for row in b.rows for c in row]
+            elif isinstance(b, (gt._Heading, gt._Para)):
+                out.append(b.text)
         return out
 
     def test_every_section_is_present(self):
         gt.set_lang('en')
-        blocks = gt._investigate_blocks(investigate_data(2), 'example.com')
+        blocks = gt._investigate_blocks(investigate_data(2))
         assert [b.text for b in blocks if isinstance(b, gt._Heading)] == [
-            gt.t('investigate.title', target='example.com'), *(gt.t(f'investigate.section_{s}') for s in (
+            *(gt.t(f'investigate.section_{s}') for s in (
                 'whois', 'mx', 'subdomain', 'ip_pivot', 'emails', 'user_pivot')), 'jane@example.com (jane)']
         texts = self.texts(blocks)
         for expected in ('Reg <Inc>', 'no MX', 'h199.example.com', 'AS13335', 'Cloudflare', 'jane@example.com',
@@ -379,7 +382,7 @@ class TestInvestigateBlocks:
         assert '_statuses' not in texts
 
     def test_missing_tasks_do_not_crash(self):
-        blocks = gt._investigate_blocks({'tasks': {}, 'pivots': {}}, 'example.com')
+        blocks = gt._investigate_blocks({'tasks': {}, 'pivots': {}})
         assert self.texts(blocks).count(gt.t('investigate.no_data')) == 6
 
 

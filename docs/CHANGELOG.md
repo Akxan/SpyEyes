@@ -35,9 +35,28 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - 输入子域名(`www.example.com`)会自动查它的主域名;域名没注册时直接说明,不再报一段原始错误。
 - JSON 中的日期来自 RDAP 时为 UTC 的 `YYYY-MM-DD HH:MM:SS`,域名和 DNS 服务器统一为小写。
 
+### ✨ 报告重做
+
+设计与取舍见 `docs/design/2027-01-01-report-redesign.md`。
+
+- **HTML**:左侧一栏是目录、数量和搜索框;子域名按「可访问 / 跳转 / 拒绝访问 / 服务器错误 / 没有网页」画成占比条,
+  点一段只看这一类;点表头排序(IP 按数值排),一键复制整列;域名报告用一条线画出注册日、今天和到期日。
+  手机上每行变成一张竖排小卡,打印时自动隐藏目录和按钮。
+- **关系图**:改为从左到右分列的关系链,文字不再重叠,共用同一个 IP 的子域名连到同一个节点;指向某个节点会高亮它的上下游,
+  可以搜索。不再依赖 D3.js,断网也能看。没解析到的子域名只写数量,不再把图撑满。`whois` 和 `mx` 也能出图。
+- **打开报告不再联网**:以前 HTML 会请求 Google Fonts、关系图会请求 `d3js.org`,等于把「谁在看报告」告诉了第三方。
+  现在不加载任何外部资源,并用内容安全策略(CSP)禁止报告自带脚本以外的脚本运行。
+- **PDF**:去掉占一整页的封面,第一页就是内容;网址可以点击;`✓` 不再显示成方框。
+- **所有格式内容一致**:数据源失败、候选被截断、平台被拦截、递归扫描找到的用户名,以前多数格式里没有,现在都有。
+  IP、WHOIS、电话等报告的字段名改为界面语言(之前直接显示 `creation_date` 这类内部名字),`investigate` 在 PDF 和 XMind
+  里也有完整章节。CSV 和 JSON 的结构不变。
+- 用脚本解析过 Markdown / TXT 报告的请留意:这两种格式里 whois、ip、phone、email、diff 和 `investigate` 的标题与字段名有变化;
+  需要稳定结构请用 JSON 或 CSV。
+
 ### ✨ 改进
 
 - 能还原被隐藏的邮箱:Cloudflare 邮箱保护、HTML 实体编码、`jane [at] example [dot] com` 写法。
+- 子域名的网页标题会还原 `&mdash;` 这类实体,并去掉控制字符(之前对方网站可以借标题往你的终端里写控制序列)。
 - CertSpotter 结果支持翻页(匿名 3 页,配了 key 10 页),之前只读第一页。
 
 ### 📄 许可证与归属
@@ -60,7 +79,6 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Docker 镜像
 - curl_cffi 浏览器指纹伪装可选（`spyeyes[stealth]`，绕过 Cloudflare）
 - `investigate` v2:扩到 email / ip / username 实体 + 双向 pivot(配合"已访问集合"防环)
-- `investigate` 报告:PDF / XMind 专用版式(目前走通用表格;D3 关系图已支持)
 - `investigate --budget` 真·硬超时(需要给阶段 1 原子任务加可取消的超时管道)
 
 ---

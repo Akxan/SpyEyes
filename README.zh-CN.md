@@ -47,7 +47,7 @@
 - **域名邮箱挖掘,全免费、无需注册**:crt.sh + WHOIS + Bing + DuckDuckGo + Wayback + GitHub 6 源并发,再加多目标并行爬虫(只请求本域地址)和 `--guess` 姓名模式生成
 - **`investigate` 综合调查**:输入一个域名,并发跑 WHOIS + MX + 子域名 + 域名邮箱,再自动接力(活跃子域 IP → IP 情报;像真人的邮箱 → 用户名扫描),输出整合档案和关系图
 - **持续监控与批量**:`diff old.json new.json` 对比两次扫描的新增 / 消失 / 变更;`--batch domains.txt` 批量扫描,每个域独立报告
-- **8 种报告格式**:JSON / Markdown / HTML / PDF / TXT / CSV / XMind / Graph(D3.js 力导向图),报刊风排版;CSV 防公式注入,Excel 打开中文不乱码
+- **8 种报告格式**:JSON / Markdown / HTML / PDF / TXT / CSV / XMind / 关系图。HTML 可搜索、按状态筛选、点表头排序,手机上也好读;打开报告不联网;CSV 防公式注入,Excel 打开中文不乱码
 - **日常使用省心**:`~/.spyeyes/env` 一个文件配好全部 API key;所有耗时操作都有进度反馈;交互模式报告默认存到 `<项目根>/Downloads/`(源码)或 `~/Downloads/spyeyes/`(打包安装)
 - **自动检查更新 + 一键升级**:24 h 缓存比对 GitHub Release;`spyeyes upgrade` 自动识别 pip / pipx / 源码安装,Homebrew 等 PEP 668 环境经你确认后才升级
 - **柔和配色**:正文用终端本色,颜色只做点缀,深色 / 浅色背景与 Windows 都清晰;`SPYEYES_THEME=classic` 找回旧版亮绿,`--no-color` / `NO_COLOR` 关闭颜色
@@ -122,7 +122,7 @@
 - `spyeyes investigate example.com`:WHOIS + MX + 子域名 + 域名邮箱 **4 路并发**
 - **单向 pivot**:活跃子域 IP → IP 情报;像真人的邮箱 local-part → 用户名扫描(noreply / info / admin 等角色账号自动跳过)
 - `--depth 0|1` / `--budget 秒` / `--max-pivot-ips` / `--max-pivot-emails` 控制规模
-- 报告:MD / HTML / TXT / CSV 有专属章节,`.graph.html` 画出调查关系图,JSON 含完整数据
+- 报告:各种格式都有完整章节,`.graph.html` 画出调查关系图,JSON 含完整数据
 
 ### 🚀 通用增强
 - **CLI 参数模式**:可脚本化批量调用
@@ -269,7 +269,7 @@ python3 -m spyeyes ip 8.8.8.8 --json --save results/
 python3 -m spyeyes user torvalds --save report.html      # HTML（含 CSS 样式）
 python3 -m spyeyes user torvalds --save report.pdf       # PDF（需 spyeyes[pdf]）
 python3 -m spyeyes user torvalds --save report.xmind     # XMind 8 思维导图
-python3 -m spyeyes user torvalds --save report.graph.html # D3.js 力导向图
+python3 -m spyeyes user torvalds --save report.graph.html # 关系图
 python3 -m spyeyes user torvalds --save report.csv       # CSV（含 injection 防护）
 python3 -m spyeyes user torvalds --save report.txt       # 纯文本
 python3 -m spyeyes user torvalds --save report.md        # Markdown
@@ -496,12 +496,12 @@ python3 -m spyeyes mx gmail.com --save results
 |---|---|---|---|
 | **JSON** | `.json` | stdlib | 管道处理、脚本调用、API 集成 |
 | **Markdown** | `.md` | stdlib（含注入转义） | GitHub Issue、笔记、wiki |
-| **HTML** | `.html` | stdlib + 内嵌 CSS(字体从 Google Fonts 加载) | 浏览器查看、邮件附件、外发报告 |
+| **HTML** | `.html` | stdlib,单个独立文件 | 浏览器里搜索、筛选、排序;邮件附件;手机查看 |
 | **PDF** | `.pdf` | reportlab（可选 `[pdf]`） | 正式调查报告、归档 |
 | **TXT** | `.txt` | stdlib | 复制粘贴到 ticket / IM / 邮件 |
 | **CSV** | `.csv` | csv stdlib + Excel 公式注入防护（UTF-8 BOM，Excel 打开中文不乱码） | Excel / Google Sheets / pandas |
 | **XMind** | `.xmind` | zipfile + xml stdlib | 思维导图（XMind 8 兼容） |
-| **Graph** | `.graph.html` | D3.js v7 (CDN) | 力导向关系图，可点击跳转 |
+| **Graph** | `.graph.html` | stdlib,静态 SVG(断网可看) | 看谁和谁有关联:域名 → 主机 → IP,邮箱 → 账号 |
 
 ```bash
 # 自动按后缀分发，全部 8 种格式都 work：
@@ -515,13 +515,13 @@ python3 -m spyeyes user torvalds --save report.graph.html
 也可用 `SPYEYES_REPORTS_DIR=path` 覆盖），保存完追问"还要保存其它格式吗？"可连续多种格式输出。
 
 > **安全防护**：HTML / Graph 用 `_html_escape` 防 XSS；CSV 单元格首字符为
-> `= + - @ \t \r` 时前置 `'` 防 Excel/Sheets 公式注入；Graph 中嵌入 JSON 的
-> `</` 转义为 `<\/` 防 `</script>` 注入。
+> `= + - @ \t \r` 时前置 `'` 防 Excel/Sheets 公式注入；HTML 和关系图不加载任何外部资源，
+> 并用内容安全策略（CSP）只允许页面自带的脚本运行。
 
 > **注意**：
 > - `--save DIR/`（目录形式，以 `/` 结尾或目录已存在）固定输出 **JSON**，按时间戳命名归档；
 >   要选格式请用具体的文件路径如 `--save report.html`
-> - `investigate` 报告：MD / HTML / TXT / CSV 有专属章节，`.graph.html` 画调查关系图（域名 → 子域 / IP / MX / 邮箱 → 平台账号），PDF / XMind 用通用布局，JSON 始终含完整数据
+> - `investigate` 报告：各种格式都有完整章节，`.graph.html` 画调查关系图（域名 → 子域 / MX / 邮箱 → IP / 平台账号），JSON 始终含完整数据
 > - **报告内容跟随 `--lang`** —— CSV 列头也会本地化（中文 UI 输出 `分类,平台,主页地址,状态`）。
 >   下游用 pandas/jq 等需要稳定列名的脚本，请用 `--lang en` 或直接读 JSON
 

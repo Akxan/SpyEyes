@@ -747,7 +747,7 @@ python3 -m spyeyes subdomain example.com --json | jq '.subdomains[] | select(.al
 python3 -m spyeyes subdomain example.com --save report.html         # HTML(alive 子域可点击)
 python3 -m spyeyes subdomain example.com --save report.csv          # 7 列:host,alive,a,aaaa,cname,http_status,title
 python3 -m spyeyes subdomain example.com --save report.xmind        # 思维导图(alive/dead 两支)
-python3 -m spyeyes subdomain example.com --save report.graph.html   # D3.js 力导向图(域名为中心)
+python3 -m spyeyes subdomain example.com --save report.graph.html   # 关系图(域名 → 主机 → IP)
 ```
 
 **已知限制**:
@@ -869,7 +869,7 @@ python3 -m spyeyes domain-emails example.com --json | jq '.emails[]'
 # 8 种报告全支持
 python3 -m spyeyes domain-emails example.com --save report.html      # mailto: 链接可点
 python3 -m spyeyes domain-emails example.com --save report.csv       # 4 列:address,sources,page,verified
-python3 -m spyeyes domain-emails example.com --save report.graph.html # 力导向图
+python3 -m spyeyes domain-emails example.com --save report.graph.html # 关系图
 ```
 
 **已知限制**:
@@ -1040,7 +1040,7 @@ python3 -m spyeyes investigate example.com --save dossier.html        # 整合 H
 python3 -m spyeyes investigate example.com --save dossier.graph.html  # 调查关系图
 ```
 
-**报告**:Markdown / HTML / TXT / CSV 都有综合调查专属章节;`.graph.html` 画出调查关系图(域名为根 → 子域 / IP / MX / 邮箱 → 平台账号);PDF / XMind 使用通用布局;JSON 始终包含完整数据(`tasks` / `pivots` / `graph` / `_stats`)。
+**报告**:各种格式都有综合调查的完整章节;`.graph.html` 画出调查关系图(域名 → 子域 / MX / 邮箱 → IP / 平台账号);JSON 始终包含完整数据(`tasks` / `pivots` / `graph` / `_stats`)。
 
 **安全声明**:综合调查只是把上面几个功能串起来,默认不做字典爆破(除非设置了 `SPYEYES_BRUTEFORCE=1`)、不做 SMTP 验证;但它会对目标域发起子域探测和网页爬取,并对邮箱 local-part 做跨平台用户名扫描 —— **请仅对自己拥有或获得书面授权的目标使用**。
 
@@ -1202,12 +1202,12 @@ python3 -m spyeyes permute "张 三" --lang zh
 |---|---|---|---|
 | **JSON** | `.json` | stdlib | 管道处理、脚本 |
 | **Markdown** | `.md` | stdlib（含注入转义） | GitHub Issue / 笔记 |
-| **HTML** | `.html` | stdlib + 内嵌 CSS(字体从 Google Fonts 加载) | 浏览器查看、邮件附件 |
+| **HTML** | `.html` | stdlib,单个独立文件,不联网 | 浏览器里搜索、筛选、排序;邮件附件;手机查看 |
 | **PDF** | `.pdf` | reportlab（可选 `[pdf]`） | 正式调查报告 |
 | **TXT** | `.txt` | stdlib | 复制粘贴到 ticket / IM / 邮件 |
 | **CSV** | `.csv` | csv stdlib + 公式注入防护（UTF-8 BOM，Excel 直接打开中文不乱码） | Excel / Sheets / pandas |
 | **XMind** | `.xmind` | zipfile + xml stdlib | 思维导图（XMind 8 兼容） |
-| **Graph** | `.graph.html` | D3.js v7 (CDN) | 力导向图，可点击跳转 |
+| **Graph** | `.graph.html` | stdlib,静态 SVG(断网可看) | 看谁和谁有关联，可点击跳转 |
 
 **安装可选 PDF 依赖**：
 
@@ -1222,7 +1222,7 @@ pip install -e ".[pdf]"     # 源码目录内的等价写法（项目尚未发�
 python3 -m spyeyes user torvalds --save investigation.pdf
 python3 -m spyeyes user torvalds --save investigation.html
 python3 -m spyeyes user torvalds --save investigation.xmind
-python3 -m spyeyes user torvalds --save investigation.graph.html  # D3 力导向图
+python3 -m spyeyes user torvalds --save investigation.graph.html  # 关系图
 python3 -m spyeyes ip 8.8.8.8 --save ip_report.html --lang en
 python3 -m spyeyes whois example.com --save whois.csv
 ```
@@ -1232,10 +1232,20 @@ python3 -m spyeyes whois example.com --save whois.csv
 **所有用户输入字段都做 escape 防注入**：
 - HTML/Graph：`& < > " '` HTML escape
 - CSV：单元格首字符为 `= + - @ \t \r` 时前置 `'` 防 Excel/Sheets 公式执行
-- Graph：JSON 内嵌 `<script>` 时 `</` → `<\/` 防 `</script>` 注入
+- HTML/Graph：内容安全策略(CSP)只允许页面自带的脚本运行；只有 `http(s)` 和 `mailto` 地址会做成链接
 - Markdown：`| \r \n` 单行化 + `` ` `` 转义防 backtick 跳出 inline code
 
 **`--save DIR/`（目录形式）固定输出 JSON** —— 自动生成 `<prefix>_<时间戳>.json` 文件名。要选具体格式必须给文件名（含后缀）。
+
+### HTML 报告怎么用
+
+- **搜索**:左侧输入框按名称、IP、状态码、标题过滤,多个词用空格隔开;目录上的数字会变成「符合 / 总数」。
+- **按状态筛选**:子域名报告顶部的横条按「可访问 / 跳转 / 拒绝访问 / 服务器错误 / 没有网页」分段,点一段只看这一类,再点一次恢复。
+- **排序**:点表头;IP 按数值排。
+- **复制**:表格右上角的按钮复制整列(主机名、邮箱或主页地址),只复制当前筛选出来的。
+- **关系图**(`.graph.html`):鼠标指向某个节点,高亮它的上下游;输入框可以查找。每列最多画 400 个,超出时会写明数量。
+
+报告是单个文件,不加载任何外部资源,断网可看,可以直接打印。
 
 ### 交互式连续保存
 
@@ -1250,7 +1260,7 @@ python3 -m spyeyes whois example.com --save whois.csv
   [ 5 ] 纯文本             (.txt)
   [ 6 ] CSV                (.csv)
   [ 7 ] XMind 8 思维导图   (.xmind)
-  [ 8 ] 力导向图           (.graph.html, D3.js — 用户名 / 子域名 / 邮箱 / 综合调查)
+  [ 8 ] 关系图             (.graph.html，浏览器打开，看谁和谁有关联)
 请选择 [1-8，默认 1] : 3
 
 文件名 [默认 /path/to/SpyEyes/Downloads/username_torvalds_20260502-061500.html]:

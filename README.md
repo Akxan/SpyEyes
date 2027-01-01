@@ -65,7 +65,7 @@ Built for **security researchers, penetration testers, bug bounty hunters, SOC a
 - **Domain email harvest — free, no sign-up**: crt.sh + WHOIS + Bing + DuckDuckGo + Wayback + GitHub run concurrently, plus a parallel multi-target crawler (in-domain URLs only) and `--guess` name-pattern generation
 - **`investigate` dossier**: give it one domain — WHOIS + MX + subdomains + domain emails run concurrently, then it pivots automatically (alive-subdomain IPs → IP enrichment; personal-looking emails → username scan) into one consolidated report and relationship graph
 - **Monitoring & batch**: `diff old.json new.json` shows added / removed / changed results between two scans; `--batch domains.txt` scans many domains with one report each
-- **8 report formats**: JSON / Markdown / HTML / PDF / TXT / CSV / XMind / Graph (D3.js force-directed), editorial-style layout; CSV is formula-injection safe and opens in Excel without mojibake
+- **8 report formats**: JSON / Markdown / HTML / PDF / TXT / CSV / XMind / relationship graph. HTML reports have search, status filters, sortable columns and a phone layout; reports load nothing from the network; CSV is formula-injection safe and opens in Excel without mojibake
 - **Low-friction daily use**: one `~/.spyeyes/env` file for all API keys; live progress for every long-running step; interactive-mode reports default to `<project_root>/Downloads/` (source) or `~/Downloads/spyeyes/` (packaged install)
 - **Update check + one-click upgrade**: 24 h-cached check against GitHub Releases; `spyeyes upgrade` detects pip / pipx / source installs and only upgrades PEP 668 environments (e.g. Homebrew) after you confirm
 - **Calm colors**: body text in your terminal's own color, color only as accents — readable on dark / light backgrounds and on Windows; `SPYEYES_THEME=classic` restores the old bright green, `--no-color` / `NO_COLOR` turns color off
@@ -140,7 +140,7 @@ Built for **security researchers, penetration testers, bug bounty hunters, SOC a
 - `spyeyes investigate example.com`: WHOIS + MX + subdomains + domain emails, **4 tasks concurrently**
 - **One-way pivots**: alive-subdomain IPs → IP enrichment; personal-looking email local-parts → username scan (role accounts like noreply / info / admin are skipped)
 - Size it with `--depth 0|1` / `--budget SECONDS` / `--max-pivot-ips` / `--max-pivot-emails`
-- Reports: MD / HTML / TXT / CSV have dedicated sections, `.graph.html` draws the investigation graph, JSON always has the full data
+- Reports: every format has the full set of sections, `.graph.html` draws the investigation graph, JSON always has the full data
 
 ### 🚀 General Enhancements
 - **CLI args mode**: scriptable
@@ -282,7 +282,7 @@ python3 -m spyeyes ip 8.8.8.8 --json --save results/
 python3 -m spyeyes user torvalds --save report.html       # HTML (styled)
 python3 -m spyeyes user torvalds --save report.pdf        # PDF (needs spyeyes[pdf])
 python3 -m spyeyes user torvalds --save report.xmind      # XMind 8 mind-map
-python3 -m spyeyes user torvalds --save report.graph.html # D3.js force-directed graph
+python3 -m spyeyes user torvalds --save report.graph.html # relationship graph
 python3 -m spyeyes user torvalds --save report.csv        # CSV (injection-protected)
 python3 -m spyeyes user torvalds --save report.txt        # Plain text
 python3 -m spyeyes user torvalds --save report.md         # Markdown
@@ -465,12 +465,12 @@ Auto-dispatched by `--save <file>` extension. All formats follow the current UI 
 |---|---|---|---|
 | **JSON** | `.json` | stdlib | Pipelines, scripts, API integration |
 | **Markdown** | `.md` | stdlib (with injection escaping) | GitHub Issues, notes, wiki |
-| **HTML** | `.html` | stdlib + inline CSS (web fonts from Google Fonts) | Browser viewing, email attachments |
+| **HTML** | `.html` | stdlib, one self-contained file | Search, filter and sort in any browser; email attachments; phones |
 | **PDF** | `.pdf` | reportlab (optional `[pdf]`) | Formal investigation reports, archive |
 | **TXT** | `.txt` | stdlib | Paste into tickets / IM / email |
 | **CSV** | `.csv` | csv stdlib + Excel-formula injection guard (UTF-8 with BOM so Excel shows Chinese correctly) | Excel / Google Sheets / pandas |
 | **XMind** | `.xmind` | zipfile + xml stdlib | Mind-map (XMind 8 compatible) |
-| **Graph** | `.graph.html` | D3.js v7 (CDN) | Interactive force-directed graph |
+| **Graph** | `.graph.html` | stdlib, static SVG (works offline) | Who is connected to what: domain → hosts → IPs, emails → accounts |
 
 ```bash
 python3 -m spyeyes user torvalds --save report.html
@@ -480,11 +480,11 @@ python3 -m spyeyes user torvalds --save report.graph.html
 
 **Interactive mode**: after picking "Save report", you'll see a `[1] JSON ... [8] Graph` numeric chooser. Default path depends on how SpyEyes was installed (source install → `<project_root>/Downloads/`, pip/brew install → `~/Downloads/spyeyes/`, override with `SPYEYES_REPORTS_DIR=path`). After saving, you'll be asked "Save another format?" — chain multiple format outputs in one session.
 
-> **Security**: HTML / Graph use `_html_escape` against XSS; CSV cells starting with `= + - @ \t \r` are prefixed with `'` to neutralize Excel/Sheets formula injection; the Graph escapes `</` to `<\/` inside embedded JSON to prevent `</script>` injection.
+> **Security**: HTML / Graph use `_html_escape` against XSS; CSV cells starting with `= + - @ \t \r` are prefixed with `'` to neutralize Excel/Sheets formula injection; HTML and graph pages load no external resources, and their Content-Security-Policy allows only the page's own script to run.
 
 > **Notes**:
 > - `--save DIR/` (trailing slash or existing directory) always writes **JSON** with timestamped names — to pick a format, give a concrete file path like `--save report.html`
-> - `investigate` reports: MD / HTML / TXT / CSV have dedicated sections, `.graph.html` renders the investigation graph (domain → subdomains / IPs / MX / emails → platform accounts), PDF / XMind use the generic layout, JSON always has the full data
+> - `investigate` reports: every format has the full set of sections, `.graph.html` renders the investigation graph (domain → subdomains / MX / emails → IPs / platform accounts), JSON always has the full data
 > - **Report content follows `--lang`** — including CSV column headers (zh outputs `分类,平台,主页地址,状态`). Downstream scripts (pandas/jq) needing stable column names should pin `--lang en` or read JSON instead.
 
 ---

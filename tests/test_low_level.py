@@ -1163,7 +1163,7 @@ class _HtmlProbe(HTMLParser):
     """按浏览器的方式把 HTML 解析一遍：有哪些标签、带什么属性、各元素里的文本是什么。
     转义正确 ⇔ 解析出来的文本与原始值一字不差，且恶意内容没有变成标签或属性。"""
 
-    _TRACKED = frozenset({'title', 'h2', 'h3', 'p', 'th', 'td', 'a', 'li', 'em', 'div', 'script'})
+    _TRACKED = frozenset({'title', 'h1', 'h2', 'h3', 'p', 'th', 'td', 'a', 'li', 'text', 'script'})
 
     def __init__(self, markup: str):
         super().__init__(convert_charrefs=True)
@@ -1192,11 +1192,11 @@ class _HtmlProbe(HTMLParser):
             pieces.append(data)
 
 
-def _graph_payload(html: str):
-    """取出关系图页面内嵌的 nodes / links（就是浏览器里 D3 拿到的数据）。"""
-    nodes = json.loads(re.search(r'^const nodes = (.*);$', html, re.M).group(1))
-    links = json.loads(re.search(r'^const links = (.*);$', html, re.M).group(1))
-    return nodes, links
+def _graph_names(prefix, data):
+    """关系图的数据:([(类型, 名字, 链接), ...], [(起点名字, 终点名字), ...])。"""
+    nodes, links, _ = gt._graph_data(prefix, data)
+    names = {n['id']: n['name'] for n in nodes}
+    return [(n['kind'], n['name'], n['url']) for n in nodes], [(names[s], names[d]) for s, d in links]
 
 
 _XMIND_NS = {'x': 'urn:xmind:xmap:xmlns:content:2.0'}
@@ -1253,6 +1253,12 @@ def _csv_rows(text: str) -> list:
 
 
 _SPYEYES_LINK = 'https://github.com/Akxan/SpyEyes'   # 页脚的项目链接，不属于查询结果
+_WAF_NOTE = '提示: 1 个被拦截(WAF / 限流)'             # 示例数据里 Twitter 是 waf
+
+
+def _out_links(probe) -> list:
+    """页面里指向外部的链接(不含目录的页内跳转)。"""
+    return [a for a in probe.attrs['a'] if not a['href'].startswith('#')]
 
 _CODE_ZH = '代码与开发'
 _CHINESE_ZH = '中文平台（陆/台/港/星/马）'
@@ -1297,6 +1303,7 @@ class TestUsernameReportContent:
         assert _md_body(gt._to_markdown(self.PREFIX, _scan_result())) == [
             '## 用户名扫描: `alice`',
             '**共扫描 5 个平台 · 命中 3 个账号**',
+            f'_{_WAF_NOTE}_',
             f'### {_CODE_ZH} (1/2)',
             '| 平台 | 主页地址 |',
             '|---|---|',
@@ -1311,21 +1318,23 @@ class TestUsernameReportContent:
     def test_html_groups_hits_by_category_with_safe_links(self):
         probe = _HtmlProbe(gt._to_html(self.PREFIX, _scan_result()))
         assert probe.texts['title'] == ['SpyEyes 报告 — alice']
-        assert probe.texts['h2'] == ['用户名扫描: alice']
-        assert probe.texts['p'] == ['共扫描 5 个平台 · 命中 3 个账号']
-        assert probe.texts['h3'] == [f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
+        assert probe.texts['h1'] == ['alice']
+        assert probe.texts['p'] == ['用户名扫描 共扫描 5 个平台 · 命中 3 个账号', _WAF_NOTE]
+        assert probe.texts['h2'] == [f'{_CODE_ZH}1/2', f'{_CHINESE_ZH}2/2']
         assert probe.texts['th'] == ['平台', '主页地址', '平台', '主页地址']
         assert probe.texts['td'] == ['GitHub', _GITHUB_URL, 'Weibo', _WEIBO_URL, 'Zhihu', _ZHIHU_URL]
-        assert [a['href'] for a in probe.attrs['a']] == [_GITHUB_URL, _WEIBO_URL, _ZHIHU_URL, _SPYEYES_LINK]
+        links = _out_links(probe)
+        assert [a['href'] for a in links] == [_GITHUB_URL, _WEIBO_URL, _ZHIHU_URL, _SPYEYES_LINK]
         # 结果链接在新标签页打开，且不把 window.opener / Referer 交给被查的站点
-        assert all(a['target'] == '_blank' and a['rel'] == 'noopener noreferrer' for a in probe.attrs['a'])
-        assert 'script' not in probe.tags
+        assert all(a['target'] == '_blank' and a['rel'] == 'noopener noreferrer' for a in links)
+        assert probe.texts['script'] == [gt._REPORT_JS]      # 只有报告自带的那一段脚本
 
     def test_txt_lists_hits_under_category_rules(self):
         txt = gt._to_txt(self.PREFIX, _scan_result())
         assert _txt_body(txt, '用户名扫描') == [
             '用户名扫描: alice',
             '共扫描 5 个平台 · 命中 3 个账号',
+            _WAF_NOTE,
             f'── {_CODE_ZH} (1/2) ──',
             f'  {"GitHub":30} {_GITHUB_URL}',
             f'── {_CHINESE_ZH} (2/2) ──',
@@ -1356,8 +1365,9 @@ class TestUsernameReportContent:
         sheet_title, root = _write_xmind(tmp_path, self.PREFIX, _scan_result())
         assert sheet_title == 'SpyEyes 报告 — alice'
         assert root.title == '👤 SpyEyes 报告 · username · alice'
-        meta, code, chinese = root.children
+        meta, note, code, chinese = root.children
         assert meta.title.startswith('⏱') and meta.children == []
+        assert note.title == _WAF_NOTE
         assert (code.title, code.markers, code.href) == (f'{_CODE_ZH} (1/2)', ['flag-blue'], None)
         assert [(leaf.title, leaf.href, leaf.markers) for leaf in code.children] == [
             ('GitHub', _GITHUB_URL, ['task-done']),
@@ -1376,54 +1386,53 @@ class TestUsernameReportContent:
             assert zf.getinfo('mimetype').compress_type == zipfile.ZIP_STORED
 
     def test_graph_links_the_query_node_to_every_hit(self):
-        html = gt._to_graph_html(self.PREFIX, _scan_result())
-        nodes, links = _graph_payload(html)
+        nodes, links = _graph_names(self.PREFIX, _scan_result())
         assert nodes == [
-            {'id': 'alice', 'group': 1, 'name': 'alice', 'url': ''},
-            {'id': 'p_Zhihu', 'group': 2, 'name': 'Zhihu', 'url': _ZHIHU_URL, 'category': 'chinese'},
-            {'id': 'p_GitHub', 'group': 2, 'name': 'GitHub', 'url': _GITHUB_URL, 'category': 'code'},
-            {'id': 'p_Weibo', 'group': 2, 'name': 'Weibo', 'url': _WEIBO_URL, 'category': 'chinese'},
+            ('root', 'alice', ''),
+            ('group', _CODE_ZH, ''), ('platform', 'GitHub', _GITHUB_URL),
+            ('group', _CHINESE_ZH, ''), ('platform', 'Weibo', _WEIBO_URL), ('platform', 'Zhihu', _ZHIHU_URL),
         ]
         assert links == [
-            {'source': 'alice', 'target': 'p_Zhihu', 'value': 1},
-            {'source': 'alice', 'target': 'p_GitHub', 'value': 1},
-            {'source': 'alice', 'target': 'p_Weibo', 'value': 1},
+            ('alice', _CODE_ZH), (_CODE_ZH, 'GitHub'),
+            ('alice', _CHINESE_ZH), (_CHINESE_ZH, 'Weibo'), (_CHINESE_ZH, 'Zhihu'),
         ]
-        probe = _HtmlProbe(html)
-        assert probe.texts['title'] == ['SpyEyes 关系图 — alice']
-        assert probe.texts['em'] == ['alice']
-        assert '命中 3 个平台' in html
+        probe = _HtmlProbe(gt._to_graph_html(self.PREFIX, _scan_result()))
+        assert probe.texts['title'][0] == 'SpyEyes 关系图 — alice'      # 其余是各节点的悬停提示
+        assert probe.texts['h1'] == ['alice']
+        assert sorted(probe.texts['text']) == sorted(name for _, name, _ in nodes)
+        assert probe.texts['li'] == ['分组 2', '账号 3']                 # 图例:实际出现的类型 + 数量
 
     def test_every_format_follows_the_ui_language(self, tmp_path):
         gt.set_lang('en')
         data = _scan_result()
         md = _md_body(gt._to_markdown(self.PREFIX, data))
-        assert md[:5] == [
+        assert md[:6] == [
             '## Username scan: `alice`',
             '**Scanned 5 platforms · Found 3 accounts**',
+            '_note: 1 blocked (WAF / rate limit)_',
             '### Code & Dev (1/2)',
             '| Platform | Profile URL |',
             '|---|---|',
         ]
         assert '### Chinese Platforms (CN/TW/HK/SG/MY) (2/2)' in md
         html = gt._to_html(self.PREFIX, data)
-        assert '<h3 class="cat">Code &amp; Dev (1/2)</h3>' in html     # 分类标题里的 & 恰好转义一次
+        assert '<h2>Code &amp; Dev<small>1/2</small></h2>' in html     # 分类标题里的 & 恰好转义一次
         assert _HtmlProbe(html).texts['th'][:2] == ['Platform', 'Profile URL']
         assert '── Code & Dev (1/2) ──' in gt._to_txt(self.PREFIX, data).splitlines()
         assert _csv_rows(gt._to_csv(self.PREFIX, data))[0] == ['Category', 'Platform', 'Profile URL', 'Status']
         _, root = _write_xmind(tmp_path, self.PREFIX, data)
-        assert [topic.title for topic in root.children[1:]] == [
+        assert [topic.title for topic in root.children[2:]] == [
             'Code & Dev (1/2)', 'Chinese Platforms (CN/TW/HK/SG/MY) (2/2)',
         ]
-        assert 'Found 3 platforms' in gt._to_graph_html(self.PREFIX, data)
+        assert _HtmlProbe(gt._to_graph_html(self.PREFIX, data)).texts['li'] == ['Group 2', 'Account 3']
 
     def test_failed_scan_is_reported_as_an_error_in_every_format(self, tmp_path):
         data = {'_error': '=cmd <b>bad</b> | input'}
         quote, = [line for line in gt._to_markdown('username_x', data).splitlines() if 'input' in line]
         assert quote.startswith('> =cmd ') and quote.endswith(' \\| input')
         probe = _HtmlProbe(gt._to_html('username_x', data))
-        assert '❌ 错误: =cmd <b>bad</b> | input' in probe.texts['div']
-        assert probe.tags.count('b') == 1                    # 只有「错误:」这个标签自带的 <b>
+        assert probe.texts['p'] == ['用户名扫描', '=cmd <b>bad</b> | input']
+        assert probe.tags.count('b') == 1                    # 只有页头「用户名扫描」自带的 <b>
         assert '  ✗ 错误: =cmd <b>bad</b> | input' in gt._to_txt('username_x', data).splitlines()
         assert _csv_rows(gt._to_csv('username_x', data)) == [['错误'], ["'=cmd <b>bad</b> | input"]]
         _, root = _write_xmind(tmp_path, 'username_x', data)
@@ -1465,11 +1474,13 @@ class TestUsernameReportEscaping:
         probe = _HtmlProbe(html)
         # 浏览器解析后看到的文本 / 链接与原始值一字不差 → 转义了，而且只转义了一次
         assert probe.texts['td'] == [cell for _, name, url in self.ROWS for cell in (name, url)]
-        assert [a['href'] for a in probe.attrs['a']] == [url for _, _, url in self.ROWS] + [_SPYEYES_LINK]
+        # 不是网址的值(=HYPERLINK…)只显示成文字,不做成链接
+        assert [a['href'] for a in _out_links(probe)] == [
+            url for _, _, url in self.ROWS if url.startswith('https://')] + [_SPYEYES_LINK]
         # 没有任何内容被解析成标签或事件属性
-        assert 'script' not in probe.tags and 'official' not in probe.tags
+        assert probe.texts['script'] == [gt._REPORT_JS] and 'official' not in probe.tags
         assert not [attr for a in probe.attrs['a'] for attr in a if attr.startswith('on')]
-        assert '<td>Evil&lt;script&gt;alert(1)&lt;/script&gt;</td>' in html
+        assert '>Evil&lt;script&gt;alert(1)&lt;/script&gt;</td>' in html
         assert '&amp;amp;' not in html and '&amp;lt;' not in html and '&amp;quot;' not in html
 
     def test_markdown_escapes_pipes_so_every_row_keeps_two_cells(self):
@@ -1524,17 +1535,17 @@ class TestUsernameReportEscaping:
     def test_xmind_stays_well_formed_and_round_trips_values(self, tmp_path):
         _, root = _write_xmind(tmp_path, self.PREFIX, self._data())
         leaves = [(leaf.title, leaf.href) for category in root.children[1:] for leaf in category.children]
-        assert leaves == [(name, url) for _, name, url in self.ROWS]
+        assert leaves == [(name, url if url.startswith('https://') else None) for _, name, url in self.ROWS]
 
-    def test_graph_data_cannot_break_out_of_the_script_block(self):
-        html = gt._to_graph_html(self.PREFIX, self._data())
-        nodes, links = _graph_payload(html)
-        assert [(node['name'], node['url']) for node in nodes[1:]] == [(name, url) for _, name, url in self.ROWS]
-        assert [link['target'] for link in links] == [f'p_{name}' for _, name, _ in self.ROWS]
-        probe = _HtmlProbe(html)
-        assert probe.tags.count('script') == 2           # D3 库 + 内联脚本；注入的 <script> 没有变成标签
-        assert 'd3.forceSimulation(nodes)' in probe.texts['script'][1]   # 内联脚本没被 </script> 提前截断
-        assert html.count('</script>') == 2
+    def test_graph_shows_hostile_values_as_inert_text(self):
+        probe = _HtmlProbe(gt._to_graph_html(self.PREFIX, self._data()))
+        full_names = probe.texts['title'][1:]                # 每个节点的 <title> 是没截断的名字
+        assert sorted(full_names) == sorted(
+            ['alice', *(name for _, name, _ in self.ROWS), *{gt.t(f'cat.{cat}') for cat, _, _ in self.ROWS}])
+        assert sorted(a['href'] for a in _out_links(probe)) == sorted(
+            [url for _, _, url in self.ROWS if url.startswith('https://')] + [_SPYEYES_LINK])
+        assert probe.texts['script'] == [gt._GRAPH_JS]
+        assert not [attr for a in probe.attrs['a'] for attr in a if attr.startswith('on')]
 
     def test_hostile_query_is_escaped_wherever_it_is_shown(self, tmp_path):
         query = '<img src=x onerror=alert(1)>&"q"'
@@ -1543,22 +1554,21 @@ class TestUsernameReportEscaping:
 
         page = _HtmlProbe(gt._to_html(prefix, data))
         assert page.texts['title'] == [f'SpyEyes 报告 — {query}']
-        assert page.texts['h2'] == [f'用户名扫描: {query}']
+        assert page.texts['h1'] == [query]
         assert 'img' not in page.tags
 
-        graph_html = gt._to_graph_html(prefix, data)
-        graph = _HtmlProbe(graph_html)
-        assert graph.texts['title'] == [f'SpyEyes 关系图 — {query}']
-        assert graph.texts['em'] == [query]
+        graph = _HtmlProbe(gt._to_graph_html(prefix, data))
+        assert graph.texts['title'][0] == f'SpyEyes 关系图 — {query}'
+        assert graph.texts['h1'] == [query] and query in graph.texts['text']
         assert 'img' not in graph.tags
-        assert _graph_payload(graph_html)[0][0] == {'id': query, 'group': 1, 'name': query, 'url': ''}
 
         sheet_title, root = _write_xmind(tmp_path, prefix, data)
         assert sheet_title == f'SpyEyes 报告 — {query}'
         assert root.title == f'👤 SpyEyes 报告 · username · {query}'
 
     def test_graph_of_a_failed_scan_claims_no_hits(self):
-        assert '命中 0 个平台' in gt._to_graph_html('username_x', {'_error': 'scan rejected'})
+        nodes, _ = _graph_names('username_x', {'_error': 'scan rejected'})
+        assert nodes == [('root', 'x', ''), ('error', 'scan rejected', '')]
 
 
 class TestPermuteListReports:
@@ -1576,19 +1586,19 @@ class TestPermuteListReports:
 
     def test_markdown_is_a_bullet_list(self):
         assert _md_body(gt._to_markdown(self.PREFIX, self._data())) == [
-            '## 用户名变形： `John Doe`',
+            '## 用户名变形: `John Doe`',
             '- `johndoe`', '- `john.doe`', '- `j_doe`', '- `doe-john`',
         ]
 
     def test_html_is_a_list_without_tables(self):
         probe = _HtmlProbe(gt._to_html(self.PREFIX, self._data()))
-        assert probe.texts['h2'] == ['用户名变形： John Doe']
+        assert probe.texts['h1'] == ['John Doe'] and probe.texts['p'] == ['用户名变形']
         assert probe.texts['li'] == self.VARIATIONS
         assert 'table' not in probe.tags
 
     def test_txt_is_a_bullet_list(self):
         assert _txt_body(gt._to_txt(self.PREFIX, self._data()), '用户名变形') == [
-            '用户名变形： John Doe',
+            '用户名变形: John Doe',
             '  • johndoe', '  • john.doe', '  • j_doe', '  • doe-john',
         ]
 
@@ -1605,28 +1615,28 @@ class TestPermuteListReports:
             (variation, None, ['priority-1'], []) for variation in self.VARIATIONS
         ]
 
-    def test_graph_has_nothing_to_link_so_only_the_query_node(self):
-        nodes, links = _graph_payload(gt._to_graph_html(self.PREFIX, self._data()))
-        assert nodes == [{'id': 'John Doe', 'group': 1, 'name': 'John Doe', 'url': ''}]
-        assert links == []
+    def test_graph_links_the_name_to_every_variation(self):
+        nodes, links = _graph_names(self.PREFIX, self._data())
+        assert nodes == [('root', 'John Doe', ''), *(('username', v, '') for v in self.VARIATIONS)]
+        assert links == [('John Doe', v) for v in self.VARIATIONS]
 
     def test_heading_uses_the_name_stored_in_the_data(self):
         data = {'name': 'Jane Roe', 'permutations': ['janeroe']}
-        assert '## 用户名变形： `Jane Roe`' in gt._to_markdown('permute_x', data).splitlines()
-        assert _HtmlProbe(gt._to_html('permute_x', data)).texts['h2'] == ['用户名变形： Jane Roe']
-        assert '用户名变形： Jane Roe' in gt._to_txt('permute_x', data).splitlines()
+        assert '## 用户名变形: `Jane Roe`' in gt._to_markdown('permute_x', data).splitlines()
+        assert _HtmlProbe(gt._to_html('permute_x', data)).texts['h1'] == ['Jane Roe']
+        assert '用户名变形: Jane Roe' in gt._to_txt('permute_x', data).splitlines()
 
     def test_hostile_name_and_variations_are_escaped_per_format(self, tmp_path):
         variations = ['<script>alert(1)</script>', 'a|b', '=1+1', '@SUM(A1)', '+1', '-1', 'A&B']
         data = {'name': 'J<i>D</i>|x', 'permutations': variations}
 
         probe = _HtmlProbe(gt._to_html(self.PREFIX, data))
-        assert probe.texts['h2'] == ['用户名变形： J<i>D</i>|x']
+        assert probe.texts['h1'] == ['J<i>D</i>|x']
         assert probe.texts['li'] == variations
-        assert 'script' not in probe.tags and 'i' not in probe.tags
+        assert probe.texts['script'] == [gt._REPORT_JS] and 'i' not in probe.tags
 
         md = _md_body(gt._to_markdown(self.PREFIX, data))
-        assert md[0].startswith('## 用户名变形： `J') and md[0].endswith('\\|x`')
+        assert md[0].startswith('## 用户名变形: `J') and md[0].endswith('\\|x`')
         assert '- `a\\|b`' in md
 
         assert _csv_rows(gt._to_csv(self.PREFIX, data))[1:] == [
@@ -1670,7 +1680,7 @@ class TestPermuteScanReports:
 
     def test_markdown_has_one_section_per_variation(self):
         assert _md_body(gt._to_markdown(self.PREFIX, self._data())) == [
-            '## 用户名变形： `John Doe`',
+            '## 用户名变形: `John Doe`',
             '**共扫描 4 个变形**',
             '### `johndoe`',
             '**共扫描 3 个平台 · 命中 2 个账号**',
@@ -1692,23 +1702,23 @@ class TestPermuteScanReports:
     def test_html_has_one_section_per_variation(self):
         html = gt._to_html(self.PREFIX, self._data())
         probe = _HtmlProbe(html)
-        assert probe.texts['h2'] == ['用户名变形： John Doe']
-        assert probe.texts['h3'] == ['johndoe', 'john.doe', 'j_doe', 'doejohn']
+        assert probe.texts['h1'] == ['John Doe']
+        assert probe.texts['h2'] == ['johndoe', 'john.doe', 'j_doe', 'doejohn']
         assert probe.texts['p'] == [
-            '共扫描 4 个变形',
+            '用户名变形 共扫描 4 个变形',
             '共扫描 3 个平台 · 命中 2 个账号',
             '共扫描 2 个平台 · 命中 0 个账号',
+            'scan rejected',
             '共扫描 2 个平台 · 命中 1 个账号',
         ]
         assert probe.texts['td'] == ['GitHub', self.GITHUB, 'Retired', self.RETIRED, 'Weibo', self.WEIBO]
-        assert [a['href'] for a in probe.attrs['a']] == [self.GITHUB, self.RETIRED, self.WEIBO, _SPYEYES_LINK]
-        assert '❌ scan rejected' in probe.texts['div']
+        assert [a['href'] for a in _out_links(probe)] == [self.GITHUB, self.RETIRED, self.WEIBO, _SPYEYES_LINK]
         assert probe.tags.count('table') == 2            # 没命中的变形不出空表
         assert '_statuses' not in html
 
     def test_txt_has_one_block_per_variation(self):
         assert _txt_body(gt._to_txt(self.PREFIX, self._data()), '用户名变形') == [
-            '用户名变形： John Doe',
+            '用户名变形: John Doe',
             '共扫描 4 个变形',
             '━━━ johndoe ━━━',
             '  共扫描 3 个平台 · 命中 2 个账号',
@@ -1743,36 +1753,24 @@ class TestPermuteScanReports:
             ('doejohn (命中 1 个)', ['flag-purple'], [('Weibo', self.WEIBO)]),
         ]
 
-    def test_graph_has_one_centre_per_variation(self):
-        nodes, links = _graph_payload(gt._to_graph_html(self.PREFIX, self._data()))
+    def test_graph_goes_from_name_to_variation_to_account(self):
+        nodes, links = _graph_names(self.PREFIX, self._data())
         assert nodes == [
-            {'id': 'johndoe', 'group': 1, 'name': 'johndoe', 'url': ''},
-            {'id': 'johndoe__p_GitHub', 'group': 2, 'name': 'GitHub', 'url': self.GITHUB, 'category': 'code'},
-            {'id': 'johndoe__p_Retired', 'group': 2, 'name': 'Retired', 'url': self.RETIRED, 'category': 'other'},
-            {'id': 'john.doe', 'group': 1, 'name': 'john.doe', 'url': ''},
-            {'id': 'doejohn', 'group': 1, 'name': 'doejohn', 'url': ''},       # 出错的 j_doe 不进图
-            {'id': 'doejohn__p_Weibo', 'group': 2, 'name': 'Weibo', 'url': self.WEIBO, 'category': 'chinese'},
+            ('root', 'John Doe', ''),
+            ('username', 'johndoe', ''), ('platform', 'GitHub', self.GITHUB), ('platform', 'Retired', self.RETIRED),
+            ('username', 'doejohn', ''), ('platform', 'Weibo', self.WEIBO),     # 出错的、没命中的变形不进图
         ]
-        assert links == [
-            {'source': 'johndoe', 'target': 'johndoe__p_GitHub', 'value': 1},
-            {'source': 'johndoe', 'target': 'johndoe__p_Retired', 'value': 1},
-            {'source': 'doejohn', 'target': 'doejohn__p_Weibo', 'value': 1},
-        ]
+        assert links == [('John Doe', 'johndoe'), ('johndoe', 'GitHub'), ('johndoe', 'Retired'),
+                         ('John Doe', 'doejohn'), ('doejohn', 'Weibo')]
 
     def test_graph_keeps_the_same_platform_apart_for_each_variation(self):
         data = {
             'johndoe': {'GitHub': 'https://github.com/johndoe', '_statuses': {}},
             'doejohn': {'GitHub': 'https://github.com/doejohn', '_statuses': {}},
         }
-        nodes, links = _graph_payload(gt._to_graph_html(self.PREFIX, data))
-        ids = [node['id'] for node in nodes]
-        assert ids == ['johndoe', 'johndoe__p_GitHub', 'doejohn', 'doejohn__p_GitHub']
-        assert len(set(ids)) == len(ids)
-        # 每条边的两端都是存在的节点（否则 D3 forceLink 直接抛错，整张图不显示）
-        assert all(link['source'] in ids and link['target'] in ids for link in links)
-
-    def test_graph_header_counts_hits_not_nodes(self):
-        assert '命中 3 个平台' in gt._to_graph_html(self.PREFIX, self._data())
+        nodes, links = _graph_names(self.PREFIX, data)
+        assert [url for kind, _, url in nodes if kind == 'platform'] == ['https://github.com/johndoe', 'https://github.com/doejohn']
+        assert ('johndoe', 'GitHub') in links and ('doejohn', 'GitHub') in links
 
     def test_hostile_variation_and_platform_are_escaped_per_format(self, tmp_path, monkeypatch):
         evil, evil_url = TestUsernameReportEscaping.EVIL, TestUsernameReportEscaping.EVIL_URL
@@ -1784,11 +1782,12 @@ class TestPermuteScanReports:
 
         html = gt._to_html(self.PREFIX, data)
         probe = _HtmlProbe(html)
-        assert probe.texts['h3'] == ['=bad|var', 'x<i>y']
+        assert probe.texts['h2'] == ['=bad|var', 'x<i>y']
         assert probe.texts['td'] == [evil, evil_url]
-        assert '❌ boom <b>bang</b>' in probe.texts['div']
-        assert 'script' not in probe.tags and 'i' not in probe.tags
-        assert probe.tags.count('b') == 1            # 只有「共扫描 N 个变形」小结自带的 <b>
+        assert 'boom <b>bang</b>' in probe.texts['p']
+        assert probe.texts['script'] == [gt._REPORT_JS]
+        # <i> / <b> 只有页面自己的:目录里唯一一条比例条、页头的报告类型
+        assert probe.tags.count('i') == 1 and probe.tags.count('b') == 1
 
         assert '### `=bad\\|var`' in _md_body(gt._to_markdown(self.PREFIX, data))
         assert _csv_rows(gt._to_csv(self.PREFIX, data))[1:] == [["'=bad|var", 'social', evil, evil_url]]
@@ -1800,10 +1799,9 @@ class TestPermuteScanReports:
             ('x<i>y: 错误 boom <b>bang</b>', []),
         ]
 
-        graph_html = gt._to_graph_html(self.PREFIX, data)
-        nodes, _ = _graph_payload(graph_html)
-        assert [(node['name'], node['url']) for node in nodes] == [('=bad|var', ''), (evil, evil_url)]
-        assert _HtmlProbe(graph_html).tags.count('script') == 2
+        nodes, _ = _graph_names(self.PREFIX, data)
+        assert nodes[1:] == [('username', '=bad|var', ''), ('platform', evil, evil_url)]
+        assert _HtmlProbe(gt._to_graph_html(self.PREFIX, data)).texts['script'] == [gt._GRAPH_JS]
 
     def test_real_input_can_produce_a_variation_called_name(self):
         """下面那条 xfail 的前提：真实输入就会产生名为 name 的变形。"""
@@ -1867,8 +1865,8 @@ class TestMaybeSaveDispatch:
         graph, html = graph_file.read_text(encoding='utf-8'), html_file.read_text(encoding='utf-8')
         assert graph == gt._to_graph_html(self.PREFIX, data)
         assert html == gt._to_html(self.PREFIX, data)
-        assert 'd3.forceSimulation(nodes)' in graph and '<table>' not in graph
-        assert '<table>' in html and 'd3.forceSimulation' not in html
+        assert '<svg' in graph and '<table' not in graph
+        assert '<table' in html and '<svg' not in html
 
     @pytest.mark.parametrize('filename,generator', [
         ('r.md', '_to_markdown'),
@@ -1913,7 +1911,7 @@ class TestMaybeSaveDispatch:
         gt._maybe_save(str(out), self.PREFIX, _scan_result())
         sheet_title, root = _xmind_outline(out)
         assert sheet_title == 'SpyEyes 报告 — alice'
-        assert [topic.title for topic in root.children[1:]] == [f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
+        assert [topic.title for topic in root.children[1:]] == [_WAF_NOTE, f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
 
     def test_xmind_failure_goes_to_stderr_and_is_not_announced_as_saved(self, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(gt, '_to_xmind', lambda prefix, data, out_path: 'XMind generation failed: disk full')

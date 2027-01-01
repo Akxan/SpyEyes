@@ -55,14 +55,14 @@ Linux × {3.10–3.14}、macOS × {3.10, 3.14}、Windows × {3.10, 3.14};Codecov
 ## 架构
 
 ### 单文件核心(刻意为之)
-几乎所有代码都在 **`spyeyes/__init__.py`**(约 9.7k 行)。不要拆分 —— 项目刻意保持单一导入面
+几乎所有代码都在 **`spyeyes/__init__.py`**(约 10.5k 行)。不要拆分 —— 项目刻意保持单一导入面
 (`import spyeyes as sp` 拿到全部符号)。`spyeyes/__main__.py` 只调用 `main()`。
 用 `grep -n "^def <name>"` 或 `# ===` 分节横幅定位;**不要相信文档 / 注释里的行号,会漂移。**
 大致顺序:CONFIG / env 加载 → UPDATE CHECK → I18N(`TRANSLATIONS`、`t()`)→ Color →
 HTTP(`safe_get`)→ 国家名映射 → 打印工具 → IP / 电话 → 用户名(`Platform`、
 精选 `PLATFORMS`、`_check_username`、`track_username`)→ permute → 递归 →
 RDAP/WHOIS/供应商/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚举 → investigate → `print_*`
-→ 菜单(`MENU_KEYS`、`handle_choice`、`_maybe_save`)→ 报告生成器
+→ 菜单(`MENU_KEYS`、`handle_choice`、`_maybe_save`)→ 报告内容(`_report_doc`)→ 报告生成器
 (`_to_markdown/_to_pdf/_to_html/_to_txt/_to_csv/_to_xmind/_to_graph_html`)→
 升级 + 报告目录 + `menu_loop` → CLI(`build_parser`、`_run_subdomain_batch`、
 `run_cli`、`_record_history`、`main`)。
@@ -126,9 +126,19 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
 `_to_graph_html` 负责渲染。
 
 ### 报告内容块
-`_*_blocks()` 产出与格式无关的内容块(`_Heading` / `_Para` / `_TableBlock`,文本都是**未转义**的原文),由各格式渲染
-(PDF:`_pdf_render_blocks`)。综合调查走这条路;新增章节改 `_investigate_blocks` 一处即可。
-PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆开,否则整份 PDF 生成失败。
+`_report_doc(prefix, data)` 把查询结果变成与格式无关的 `_Report`(类型、对象、概要、内容块);内容块有 `_Heading` / `_Para` /
+`_TableBlock` / `_ListBlock` / `_Facts`(概览)/ `_Lifeline`(域名注册期),文本都是**未转义**的原文。设计见
+`docs/design/2027-01-01-report-redesign.md`。**新增字段或章节只改对应的 `_*_blocks()`**,不要在某一种格式里单独加内容。
+- HTML 和 PDF 全部由它渲染。Markdown / TXT / XMind 里子域名、域名邮箱(TXT / XMind 还有用户名、MX、变形)保留专用写法
+  (有人用脚本解析),但提示类内容(数据源失败、截断、被拦截)仍取自 `_subdomain_notes` / `_email_notes` / `_username_notes`。
+  CSV 保持英文 key,不走内容块。
+- 字段表类命令的标签在 `_RECORD_LABELS`,没用的接口字段列在 `_RECORD_SKIP`;没登记的 key 原样显示,不会丢。
+- PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆开,否则整份 PDF 生成失败。内置中文字体缺 `✓ ✗ ⚠`,
+  由 `_PDF_SYMBOLS` 替换;粗体只对英文数字有效(`_pdf_para_text(bold=True)`)。
+- HTML 和关系图**不加载任何外部资源**,CSP 按哈希只放行 `_REPORT_JS` / `_GRAPH_JS`:不要加外链字体、CDN 脚本或内联事件。
+  链接一律经 `_safe_href`。只做浅色(用户明确不要深色)。改完用浏览器截图看桌面和 500px 宽两种效果。
+- 关系图:`_graph_data` 产出节点和边,`_graph_layout` 分列排位置(Python 里算好,输出静态 SVG)。新增节点类型要同时加
+  `graph.kind.*` 翻译和 `_GRAPH_CSS` 里的 `.k-*` 颜色(`test_every_kind_has_a_name_and_a_colour` 会检查)。
 
 ### 报告生成(`--save`)
 `_maybe_save(target, prefix, data)` 按文件后缀分发:
@@ -138,9 +148,9 @@ PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆�
 - `.graph.html` 必须在 `.html` **之前**判断。新增格式时保持这个顺序。
 - 目录形式的 target(以 `/` 或 `os.sep` 结尾,或已存在的目录)一律写 JSON,文件名
   `<prefix>_<timestamp>.json`。
-- `prefix` 形如 `<cmd>_<query>`;生成器按 `prefix.partition('_')[0]` **加上**数据形态判断
-  分支(如 `cmd == 'mx' and 'records' in data`、`_is_permute_scan`)。都不匹配的落到通用
-  dict 分支,它用 `_flatten_value`(能展开嵌套 dict/list)—— 复用它,别再自己写一份值展平。
+- `prefix` 形如 `<cmd>_<query>`;`_report_doc` 按 `prefix.partition('_')[0]` **加上**数据形态判断
+  分支(如 `cmd == 'mx' and 'records' in data`、`_is_permute_scan`、`_is_batch`)。都不匹配的当成字段表,
+  值用 `_flatten_value`(能展开嵌套 dict/list)压成一行 —— 复用它,别再自己写一份值展平。
 - 转义:HTML / Graph / XMind 用 `_html_escape` —— **只在最外层转义一次**(把原始值传给 `t()`,
   再转义结果);CSV 单元格用 `_csv_safe`(防公式注入);Markdown 用 `_md_escape`;
   PDF 用 `_pdf_para`(表格单元格,传原始文本)/ `_pdf_story`(带内联标签的模板,拼进去的用户文本
@@ -289,8 +299,8 @@ PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆�
 
 1. 核心函数 `do_xxx(input)` 返回 `dict`(失败带 `_error`,成功返回结构化数据)。
 2. 写 `print_xxx(data)` 负责终端输出。
-3. 在 `_to_markdown` / `_to_html` / `_to_pdf` / `_to_txt` / `_to_csv` / `_to_xmind` /
-   `_to_graph_html` 加报告分支(或依赖通用 `_flatten_value` 分支),并在 `_XMIND_CMD_EMOJI` 加图标。
+3. 报告:写 `_xxx_blocks(data)` 并接进 `_report_doc`(字段表类只需在 `_RECORD_LABELS` 登记标签),在 `_REPORT_KINDS` 和
+   `_XMIND_CMD_EMOJI` 各加一项;有关联关系的再给 `_graph_data` 加分支,CSV 在 `_to_csv` 单独加。
 4. 在 `build_parser()` 加 parser(`parents=[common]`)和 `epilog` 示例,在 `run_cli()` 加分发;
    给 `_record_history` 加分支(未知命令不会写历史)。
 5. 菜单:`MENU_KEYS` + `handle_choice` + 对应翻译 key。

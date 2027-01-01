@@ -3455,6 +3455,17 @@ class TestSubdomainProbe:
             out = gt._probe_one_subdomain('api.example.com')
         assert out['title'] == '中文标题'
 
+    @pytest.mark.parametrize('raw, expected', [
+        (b'Infra Analytics &mdash; PSF', 'Infra Analytics — PSF'),
+        (b'\n  Two\r\n lines &amp; more ', 'Two lines & more'),
+        (b'safe\x1b]0;pwned\x07\x1b[2J&#27;[31m', 'safe]0;pwned[2J[31m'),     # 终端控制序列失效
+        (b'x' * 200, 'x' * 120),
+        (b'bad \xff byte', 'bad \ufffd byte'),
+    ])
+    def test_title_is_readable_and_cannot_control_the_terminal(self, raw, expected):
+        with patch.object(gt, 'safe_get', return_value=_real_response(200, b'<title>' + raw + b'</title>')):
+            assert gt._probe_one_subdomain('api.example.com')['title'] == expected
+
     def test_probe_extracts_title_for_4xx_v167(self):
         """v1.6.7:4xx/5xx title 也提取(用户反馈 CF 'Just a moment...' 是有用情报)。"""
         # 真实 Response:4xx 的 Response 是 falsy,`if resp is None` 若被写成 `if not resp` 这里会红
@@ -3871,9 +3882,10 @@ class TestSubdomainReports:
         assert 'href="https://api.example.com/"' in html
         # dead 子域也加 anchor(默认 https,用户可直接尝试)
         assert 'href="https://old.example.com/"' in html
-        # alive/dead 用 data-alive 属性区分(CSS 左边框色调)
-        assert 'data-alive="true"' in html
-        assert 'data-alive="false"' in html
+        # 没解析到的放在紧凑的清单里,不占表格行
+        table, names = html[html.index('<table'):html.index('</table>')], html[html.index('<ul class="names">'):]
+        assert 'api.example.com' in table and 'old.example.com' not in table
+        assert 'old.example.com' in names
 
     def test_txt_renders(self, sample_data):
         txt = gt._to_txt('subdomain_example.com', sample_data)
@@ -3902,10 +3914,10 @@ class TestSubdomainReports:
 
     def test_graph_html_has_root_and_subs(self, sample_data):
         html = gt._to_graph_html('subdomain_example.com', sample_data)
-        assert 'api.example.com' in html
-        assert 'old.example.com' in html
-        # alive 子域 url 字段存在(JSON 里)
-        assert '"https://api.example.com/"' in html
+        assert 'href="https://api.example.com/"' in html and '1.2.3.4' in html
+        # 没解析到的不画(大站有几千个),只写明数量
+        assert 'old.example.com' not in html
+        assert gt._html_escape(gt.t('graph.unresolved', n=1)) in html
 
     def test_wildcard_warning_in_reports(self, sample_data):
         sample_data['wildcard_suspect'] = True
@@ -5883,7 +5895,7 @@ class TestInvestigateGraphReport:
         assert 'mailto:john@example.com' in html
         assert 'https://github.com/john' in html
         assert 'https://www.example.com/' in html
-        assert '"dangling"' not in html  # 悬空边被过滤,否则 D3 forceLink 会抛错
+        assert 'dangling' not in html    # 悬空边被过滤
 
 
 class TestConftestEnvIsolation:
@@ -5907,11 +5919,12 @@ class TestEmailSourceGroup:
     def test_grouping(self, sources, group):
         assert gt._email_source_group(sources) == group
 
-    def test_graph_pattern_email_uses_defined_color_group(self):
+    def test_graph_marks_guessed_emails_as_guesses(self):
         data = {'domain': 'example.com', 'emails': [
-            {'address': 'guess@example.com', 'sources': ['pattern']}]}
-        html = gt._to_graph_html('domain-emails_example.com', data)
-        assert '"group": 4' not in html  # D3 模板只有 1/2/3 三种颜色
+            {'address': 'guess@example.com', 'sources': ['pattern']},
+            {'address': 'real@example.com', 'sources': ['pattern', 'bing']}]}
+        kinds = {n['name']: n['kind'] for n in gt._graph_data('domain-emails_example.com', data)[0]}
+        assert (kinds['guess@example.com'], kinds['real@example.com']) == ('guess', 'email')
 
 
 class TestUpgradePep668:
@@ -6236,8 +6249,9 @@ class TestPdfAngleBracketsInUserText:
 
     def test_user_text_is_escaped_while_template_tags_survive(self):
         html = gt._pdf_inline_html(f"<b>E:</b> {gt._pdf_esc('<b>x & y')}")
-        assert html.count('<b>') == 1 and html.count('</b>') == 1   # 只有模板自己的标签
-        assert '&lt;b&gt;' in html and '&amp;' in html
+        # 模板自己的 <b> 变成粗体字体,用户文本里的 <b> 只是文字
+        assert html == ('<font name="Helvetica-Bold">E:</font>'
+                        '<font name="Helvetica"> &lt;b&gt;x &amp; y</font>')
         assert gt._PDF_LT not in html and gt._PDF_GT not in html
 
     @pytest.mark.skipif(not gt.HAS_REPORTLAB, reason="reportlab not installed")
