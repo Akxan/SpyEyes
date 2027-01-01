@@ -1512,7 +1512,7 @@ class TestInteractiveSavePrompt:
         feed('1', EOFError)
         gt._interactive_save_prompt('ip_8.8.8.8', self.DATA, None)
         lines = capsys.readouterr().out.splitlines()
-        assert ' 请选择报告格式 / Choose report format:' in lines
+        assert ' 请选择报告格式:' in lines
         options = [line for line in lines if line.startswith('  [ ')]
         assert [line[:7] for line in options] == [f'  [ {i} ]' for i in range(1, 9)]
         assert [re.search(r'\((\.[a-z.]+)', line).group(1) for line in options] == [

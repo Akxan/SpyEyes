@@ -1252,7 +1252,7 @@ python3 -m spyeyes whois example.com --save whois.csv
 进入"保存报告 → 是"后会弹出 1-8 数字格式选择菜单。默认目录按 v1.8.0 智能路由：**源码运行 → `<项目根>/Downloads/`**，**pip / pipx 安装 → `~/Downloads/spyeyes/`**，设置 `SPYEYES_REPORTS_DIR=path` 则始终用它。保存后追问"继续保存其它格式？"，可在一次会话中同时输出 HTML + PDF + XMind 等多种格式：
 
 ```
-请选择报告格式 / Choose report format:
+请选择报告格式:
   [ 1 ] JSON               (.json)
   [ 2 ] Markdown           (.md)
   [ 3 ] HTML               (.html)

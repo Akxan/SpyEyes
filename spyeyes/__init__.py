@@ -683,7 +683,7 @@ TRANSLATIONS: dict = {
         'prompt.save_confirm':  'Save report?\n   [ 1 ] Yes  [ 2 ] No (default)\n  Choose [1/2, default 2] : ',
         'prompt.save_filename': 'Filename [default: {default}]: ',
         # v1.2.0 — 8 种报告格式 + ~/Downloads 默认目录
-        'prompt.format_title':  'Choose report format / 选择报告格式:',
+        'prompt.format_title':  'Choose report format:',
         'prompt.format_select': 'Choose [1-8, default 1]: ',
         'fmt.json':             'JSON               (.json)',
         'fmt.md':               'Markdown           (.md)',
@@ -1132,7 +1132,7 @@ TRANSLATIONS: dict = {
         'prompt.save_confirm':  '是否保存报告？\n   [ 1 ] 是   [ 2 ] 否（默认）\n  请选择 [1/2，默认 2] : ',
         'prompt.save_filename': '文件名 [默认 {default}]: ',
         # v1.2.0 —— 8 种报告格式 + ~/下载 默认目录
-        'prompt.format_title':  '请选择报告格式 / Choose report format:',
+        'prompt.format_title':  '请选择报告格式:',
         'prompt.format_select': '请选择 [1-8，默认 1]: ',
         'fmt.json':             'JSON               (.json)',
         'fmt.md':               'Markdown           (.md)',

@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -4836,6 +4837,12 @@ class TestUpgradeI18n:
         en_keys = set(gt.TRANSLATIONS['en'].keys())
         zh_keys = set(gt.TRANSLATIONS['zh'].keys())
         assert en_keys == zh_keys, f"diff: en-zh={en_keys-zh_keys}, zh-en={zh_keys-en_keys}"
+
+    def test_english_ui_has_no_chinese_outside_language_picker(self):
+        """英文界面不混中文;只有选语言的那几条有意写成双语(看不懂英文的人要能找到它)。"""
+        bilingual = {'menu.lang', 'lang.title', 'lang.zh', 'lang.en', 'lang.cancel'}
+        mixed = {k for k, v in gt.TRANSLATIONS['en'].items() if re.search(r'[\u4e00-\u9fff]', v)}
+        assert mixed == bilingual
 
 
 class TestDetectInstallMode:
