@@ -6193,7 +6193,7 @@ def print_username_results(results: dict, show_all: bool = False) -> None:
             url = plat_results.get(p.name)
             # 置信度标记：★★★ = must_contain, ★★ = not_found, ★ = 仅 HTTP 200
             conf = _confidence(p)
-            badge = '★★★' if conf >= 2 else ('★★' if conf == 1 else '★  ')
+            badge = '★★★' if conf >= 2 else ('★★ ' if conf == 1 else '★  ')
             if url:
                 print(f" {Color.Wh}[ {Color.Gr}+ {Color.Wh}] {Color.Mage}{badge}{Color.Wh} {p.name:28} {Color.Gr}{url}{Color.Reset}")
             else:

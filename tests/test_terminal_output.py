@@ -516,7 +516,7 @@ class TestPrintUsernameResults:
         assert [line for line in lines if '┌─' in line] == [' ┌─ 代码与开发 (3/4) ─']
         assert [line for line in lines if line.startswith((' [ + ]', ' [ - ]'))] == [
             hit_line('★★★', 'StrictSite', 'https://strict.test/alice'),
-            hit_line('★★', 'NfSite', 'https://nf.test/alice'),
+            hit_line('★★ ', 'NfSite', 'https://nf.test/alice'),
             hit_line('★  ', 'PlainSite', 'https://plain.test/alice'),
         ]
 
@@ -539,7 +539,7 @@ class TestPrintUsernameResults:
         # 命中在前(可信度降序),未命中在后
         assert block(out, '代码与开发')[1:] == [
             hit_line('★★★', 'StrictSite', 'https://strict.test/alice'),
-            hit_line('★★', 'NfSite', 'https://nf.test/alice'),
+            hit_line('★★ ', 'NfSite', 'https://nf.test/alice'),
             hit_line('★  ', 'PlainSite', 'https://plain.test/alice'),
             miss_line('★★★', 'MissCode', '未找到'),
         ]
