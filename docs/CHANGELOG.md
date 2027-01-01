@@ -8,6 +8,32 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
+### Planned
+- 代理支持 (`--proxy http://...` / SOCKS5 / Tor / I2P，借鉴 Maigret)
+- IP / 用户名批量输入(`--batch ips.txt`;子域名已在 v1.5.0 支持 `--batch`)
+- HIBP (Have I Been Pwned) 邮箱泄露集成
+- 首次 upload 到 PyPI（package 重构已完成，`pip install .` 已 work，剩 `twine upload`）
+- Docker 镜像
+- curl_cffi 浏览器指纹伪装可选（`spyeyes[stealth]`，绕过 Cloudflare）
+- `investigate` v2:扩到 email / ip / username 实体 + 双向 pivot(配合"已访问集合"防环)
+- `investigate --budget` 真·硬超时(需要给阶段 1 原子任务加可取消的超时管道)
+
+---
+
+## [1.9.0] — 2027-01-02
+
+🔎 **结果更全,报告重做** —— 域名注册信息改走 RDAP 并识别服务器 / DNS / 邮件供应商;修复一批「结果不完整却看不出来」的问题;
+HTML 报告可搜索、筛选、排序,关系图和 PDF 重做。测试 1491 → 1782,行覆盖率 88% → 92%。
+
+### ⚠️ 行为变化(升级前请留意)
+
+- **Markdown / TXT 报告**:whois、ip、phone、email、diff 和 `investigate` 的标题与字段名有变化。用脚本解析报告的,
+  请改用结构稳定的 JSON 或 CSV。
+- **JSON 里的 `_stats.errors`** 变为 `{来源: 原因代码}`(子域名之前的值是 `true`);没安装的 subfinder 改记入 `_stats.skipped`。
+- **`whois` 的 JSON**:日期来自 RDAP 时为 UTC 的 `YYYY-MM-DD HH:MM:SS`,域名和 DNS 服务器统一为小写,并多出供应商字段。
+- **大域名的子域名枚举会更久**:默认验证的候选从 2000 个增加到 5000 个,可用 `--max-hosts` 调整。
+- **不再读取 1.0 之前的旧配置目录和旧的语言环境变量**,只读 `~/.spyeyes/` 和 `SPYEYES_LANG` / `LC_ALL` / `LANG`。
+
 ### 🐛 修复:结果不完整或不准确,而且看不出来
 
 - **用户名扫描大量误报「网络错误」**:macOS 终端默认只允许同时打开 256 个文件 / 连接,扫描时 150 个线程各自攥着用完的
@@ -50,8 +76,6 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - **所有格式内容一致**:数据源失败、候选被截断、平台被拦截、递归扫描找到的用户名,以前多数格式里没有,现在都有。
   IP、WHOIS、电话等报告的字段名改为界面语言(之前直接显示 `creation_date` 这类内部名字),`investigate` 在 PDF 和 XMind
   里也有完整章节。CSV 和 JSON 的结构不变。
-- 用脚本解析过 Markdown / TXT 报告的请留意:这两种格式里 whois、ip、phone、email、diff 和 `investigate` 的标题与字段名有变化;
-  需要稳定结构请用 JSON 或 CSV。
 
 ### ✨ 改进
 
@@ -70,16 +94,6 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 - 移除 1.0 之前旧配置目录的自动迁移,以及旧的语言环境变量的兼容读取。配置统一只读 `~/.spyeyes/`,
   界面语言只认 `--lang`、已保存的选择、`SPYEYES_LANG` / `LC_ALL` / `LANG`。
-
-### Planned
-- 代理支持 (`--proxy http://...` / SOCKS5 / Tor / I2P，借鉴 Maigret)
-- IP / 用户名批量输入(`--batch ips.txt`;子域名已在 v1.5.0 支持 `--batch`)
-- HIBP (Have I Been Pwned) 邮箱泄露集成
-- 首次 upload 到 PyPI（package 重构已完成，`pip install .` 已 work，剩 `twine upload`）
-- Docker 镜像
-- curl_cffi 浏览器指纹伪装可选（`spyeyes[stealth]`，绕过 Cloudflare）
-- `investigate` v2:扩到 email / ip / username 实体 + 双向 pivot(配合"已访问集合"防环)
-- `investigate --budget` 真·硬超时(需要给阶段 1 原子任务加可取消的超时管道)
 
 ---
 
@@ -2674,7 +2688,8 @@ export SPYEYES_PHONE_API_KEY="numverify:..." # 可选实时 HLR 电话运营商
 
 ---
 
-[Unreleased]: https://github.com/Akxan/SpyEyes/compare/v1.8.8...HEAD
+[Unreleased]: https://github.com/Akxan/SpyEyes/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/Akxan/SpyEyes/compare/v1.8.8...v1.9.0
 [1.8.8]: https://github.com/Akxan/SpyEyes/compare/v1.8.7...v1.8.8
 [1.8.7]: https://github.com/Akxan/SpyEyes/compare/v1.8.6...v1.8.7
 [1.8.6]: https://github.com/Akxan/SpyEyes/compare/v1.8.5...v1.8.6
