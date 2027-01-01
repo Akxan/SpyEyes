@@ -16,6 +16,7 @@ Licensed under the Apache License, Version 2.0
 
 import argparse
 import csv as _csv
+import html as _html
 import importlib.util
 import io as _io
 import ipaddress
@@ -769,6 +770,14 @@ TRANSLATIONS: dict = {
         'warn.quick_ignored':         '--quick ignored when --category is set',
         'report.variations_scanned':  '{n} variations scanned',
         'subdomain.source_error_tag': 'error',
+        'subdomain.truncated':       '{skipped} more candidate(s) were not checked (limit {limit}; raise it with --max-hosts)',
+        'source.network':            'unreachable / timed out',
+        'source.rate_limited':       'rate limited / quota used up',
+        'source.blocked':            'blocked by a bot check',
+        'source.bad_response':       'unreadable response',
+        'source.not_installed':      'not installed',
+        'source.lookup_failed':      'lookup failed',
+        'source.failed':             'Sources that could not be queried: {items}',
         'subdomain.bruteforce_done':  '[{name:>13}] {n:>4} candidates ({new} new)',
         'err.subdomain_need_domain':  'subdomain: a domain or --batch FILE is required',
         'demails.source_err':         '[{name:>8}] error: {err}',
@@ -1140,6 +1149,14 @@ TRANSLATIONS: dict = {
         'warn.quick_ignored':         '已指定 --category,--quick 被忽略',
         'report.variations_scanned':  '共扫描 {n} 个变形',
         'subdomain.source_error_tag': '错误',
+        'subdomain.truncated':       '另有 {skipped} 个候选没有验证(上限 {limit},可用 --max-hosts 调大)',
+        'source.network':            '连不上或超时',
+        'source.rate_limited':       '被限流或配额用完',
+        'source.blocked':            '被反爬验证拦截',
+        'source.bad_response':       '返回内容无法解析',
+        'source.not_installed':      '未安装',
+        'source.lookup_failed':      '查询失败',
+        'source.failed':             '没查成的数据源:{items}',
         'subdomain.bruteforce_done':  '[{name:>13}] {n:>4} 个候选(新增 {new} 个)',
         'err.subdomain_need_domain':  'subdomain:需要提供域名或 --batch 文件',
         'demails.source_err':         '[{name:>8}] 错误:{err}',
@@ -1285,6 +1302,44 @@ DEFAULT_HEADERS = {
 # 每线程一个 requests.Session，连接池复用 → 大幅减少重复 host
 # 的 DNS/TCP/TLS 握手（如 *.tumblr.com / *.shopee.* / mercadolibre.*）
 _thread_local = threading.local()
+_SESSION_KEPT_HOSTS = 2        # 每个线程的 Session 最多为几个主机保留空闲连接
+_FD_TARGET = 4096              # 启动时把「同时打开的文件 / 连接数」软上限提到这个值
+_FD_RESERVED = 64              # 估算并发上限时,给 stdio / 日志 / DNS 等留的余量
+_FD_PER_WORKER = _SESSION_KEPT_HOSTS + 1   # 每线程最多占用:保留的空闲连接 + 正在用的 1 条
+
+
+def _fd_soft_limit() -> Optional[int]:
+    """当前进程的文件描述符软上限;没有上限或系统不支持查询(Windows)时返回 None。"""
+    try:
+        import resource
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    except (ImportError, OSError, ValueError):
+        return None
+    return None if soft == resource.RLIM_INFINITY else soft
+
+
+def _raise_fd_limit(target: int = _FD_TARGET) -> Optional[int]:
+    """把文件描述符软上限提到 target(不超过硬上限),返回生效后的软上限。只影响本进程及其子进程。
+    已经够高、系统不支持或提不上去时保持原样 —— 后面还有 _cap_workers 兜底。"""
+    soft = _fd_soft_limit()
+    if soft is None or soft >= target:
+        return soft
+    import resource
+    hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    want = target if hard == resource.RLIM_INFINITY else min(target, hard)
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+    except (OSError, ValueError):
+        return soft
+    return want
+
+
+def _cap_workers(max_workers: int) -> int:
+    """按文件描述符上限收紧并发线程数:宁可慢一点,也不能让请求因为描述符用完而失败。"""
+    limit = _fd_soft_limit()
+    if limit is None:
+        return max(1, max_workers)
+    return max(1, min(max_workers, (limit - _FD_RESERVED) // _FD_PER_WORKER))
 
 
 def _get_session() -> requests.Session:
@@ -1292,11 +1347,12 @@ def _get_session() -> requests.Session:
     if s is None:
         s = requests.Session()
         s.headers.update(DEFAULT_HEADERS)
-        # pool_maxsize=200：v1.2.0 默认 worker 升到 150，pool 也跟着升到 200
-        # 留 buffer 让 _check_username GET 回退路径（HEAD→405→GET）不出现 pool 满。
-        # 之前 64 在 150 workers 下会让 urllib3 频繁重建连接，部分抵消并发提升。
+        # Session 是每线程一个,同一时刻只有一个请求在用它,所以每个主机留 1–2 条连接就够。
+        # pool_connections 是「保留多少个不同主机的空闲连接」:扫用户名时每个平台都是不同主机,
+        # 之前设成 200 等于 150 个线程把上千条用完的连接一直攥着不放,超过系统的文件描述符上限
+        # (macOS 终端默认 256)后新请求全部失败,被误报成「网络错误」。
         adapter = requests.adapters.HTTPAdapter(
-            pool_connections=200, pool_maxsize=200, max_retries=0
+            pool_connections=_SESSION_KEPT_HOSTS, pool_maxsize=_SESSION_KEPT_HOSTS, max_retries=0
         )
         s.mount('http://', adapter)
         s.mount('https://', adapter)
@@ -2385,8 +2441,7 @@ def track_username(username: str, *, max_workers: int = 150, timeout: float = 5,
     # 输出 2067 个 null 看起来像「全没命中」而不是「输入被拒」（误导）
     if _is_invalid_username(username):
         return {'_error': t('err.username_invalid_chars')}
-    if max_workers < 1:
-        max_workers = 1
+    max_workers = _cap_workers(max_workers)
     # 校验 categories：未知类别返回 error 而非静默扫 0 个
     if categories:
         unknown = [c for c in categories if c not in CATEGORY_ORDER]
@@ -2848,13 +2903,17 @@ def email_validate(email: str) -> dict:
 #   - DNS A/AAAA/CNAME 解析每个候选,确认活性
 #   - HTTP probe(默认开启,--no-probe 关闭)对 alive 子域抓 status + <title>
 #   - 所有用户输入字段经 _normalize_domain 校验(沿用 whois/mx 同套防御)
-SUBDOMAIN_MAX_RESULTS = 2000           # 输出上限,防被动源刷出几万条压垮内存/网络
+SUBDOMAIN_MAX_RESULTS = 5000           # 默认最多验证这么多候选(--max-hosts 可调),超出的按 _cap_subdomain_candidates 取舍
 SUBDOMAIN_DEFAULT_WORKERS = 30         # DNS 并发线程数(系统 resolver 不喜欢过高并发)
 SUBDOMAIN_HTTP_WORKERS = 80            # v1.4.11:HTTP probe 用更高并发(I/O bound,~3 倍速)
 SUBDOMAIN_DNS_TIMEOUT = 3.0            # 单条 DNS 查询超时
 SUBDOMAIN_HTTP_PROBE_TIMEOUT = 4.0     # v1.4.11:5s → 4s(连不上的快点失败)
 SUBDOMAIN_PROBE_MAX_BODY = 16384       # probe 抓取 body 上限(只为提取 <title>)
 SUBDOMAIN_SOURCE_TIMEOUT = 45.0        # v1.4.4:单源被动 API 拉取超时(crt.sh 对 .do 等 TLD 慢,15s 不够)
+
+SUBDOMAIN_MAX_HOSTS_LIMIT = 50000      # --max-hosts 的上限
+CERTSPOTTER_MAX_PAGES = 3              # certspotter 每页约 100 张证书;匿名配额很紧,少翻几页
+CERTSPOTTER_MAX_PAGES_WITH_KEY = 10    # 配了 SPYEYES_CERTSPOTTER_API_KEY 时
 
 # hostname 字符白名单:字母数字 + . - + 下划线(_dmarc 等合法 OSINT 子域)
 _SUBDOMAIN_HOSTNAME_RE = re.compile(r'^[a-z0-9._\-]+$')
@@ -2891,6 +2950,46 @@ def _clean_subdomain_candidates(raw_hosts, parent_domain: str) -> set[str]:
     return out
 
 
+# 数据源的对外约定:失败时返回空集、不抛异常,一个源挂掉不影响其它源。代价是「挂了」和「真的没有」
+# 都是 0,用户看到 `wayback: 0` 会以为没有结果。失败原因走这条旁路:数据源 `return _source_fail(...)`,
+# 由 _run_source 在同一个线程里取走(每个源独占一个线程,互不串扰)。
+# 原因是稳定代码(会进 JSON 的 _stats.errors),展示文字由 _source_error_text 翻译:
+#   network 连不上 / 超时 · http_<状态码> · rate_limited 限流或配额用完 · blocked 被反爬页拦截
+#   bad_response 返回内容无法解析 · not_installed 可选工具没装(不算失败,单独记入 skipped)
+_source_status = threading.local()
+
+
+def _source_fail(reason: str) -> set[str]:
+    """记下当前数据源的失败原因并返回空集。"""
+    _source_status.reason = reason
+    return set()
+
+
+def _source_http_fail(resp) -> set[str]:
+    """按响应归类失败原因:没有响应 / 限流 / 其它状态码。"""
+    if resp is None:
+        return _source_fail('network')
+    return _source_fail('rate_limited' if resp.status_code == 429 else f'http_{resp.status_code}')
+
+
+def _run_source(fn, domain: str) -> tuple[set[str], Optional[str]]:
+    """运行一个数据源,返回 (结果, 失败原因)。拿到了结果就不算失败(分页 / 多查询的源可能只有部分失败)。
+    数据源抛出的异常照常向上抛。"""
+    _source_status.reason = None
+    found = fn(domain)
+    return found, (None if found else getattr(_source_status, 'reason', None))
+
+
+def _source_error_text(reason: Any) -> str:
+    """失败原因代码 → 当前语言的说明。旧版报告存的 True / 异常类名归为笼统的「错误」。"""
+    if isinstance(reason, str):
+        if reason in ('network', 'rate_limited', 'blocked', 'bad_response', 'not_installed', 'lookup_failed'):
+            return t(f'source.{reason}')
+        if re.fullmatch(r'http_\d{3}', reason):
+            return f'HTTP {reason[5:]}'
+    return t('subdomain.source_error_tag')
+
+
 def _src_crtsh(domain: str) -> set[str]:
     """https://crt.sh/?q=%25.{domain}&output=json — Certificate Transparency 日志。
     返回 [{name_value: "a.example.com\\nb.example.com", ...}, ...]"""
@@ -2898,13 +2997,13 @@ def _src_crtsh(domain: str) -> set[str]:
     # v1.4.3:OSINT 源首次连接握手可能很慢(crt.sh ~5s),不能让 connect 卡 3s
     resp = safe_get(url, timeout=SUBDOMAIN_SOURCE_TIMEOUT, connect_timeout=10.0)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     try:
         data = resp.json()
     except (ValueError, requests.exceptions.RequestException):
-        return set()
+        return _source_fail('bad_response')
     if not isinstance(data, list):
-        return set()
+        return _source_fail('bad_response')
     hosts: list[str] = []
     for entry in data:
         if not isinstance(entry, dict):
@@ -2926,7 +3025,7 @@ def _src_hackertarget(domain: str) -> set[str]:
     # v1.4.3:OSINT 源首次连接握手可能很慢(crt.sh ~5s),不能让 connect 卡 3s
     resp = safe_get(url, timeout=SUBDOMAIN_SOURCE_TIMEOUT, connect_timeout=10.0)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     text = (resp.text or '').strip()
     # 只认 `host,ip` 形式的行。quota 用尽 / 参数错误时返回的是一句不带逗号的英文
     # ("API count exceeded - ..." / "error check your search parameter"),自然被滤掉;
@@ -2934,6 +3033,8 @@ def _src_hackertarget(domain: str) -> set[str]:
     # 之前对整段文本搜 'error' / 'exceeded' 子串:只要有一个主机名带这些字样
     # (errors.example.com),整个数据源的结果就全被丢弃。
     hosts = [line.split(',', 1)[0] for line in text.splitlines() if ',' in line]
+    if not hosts and 'api count exceeded' in text.lower():
+        return _source_fail('rate_limited')
     return _clean_subdomain_candidates(hosts, domain)
 
 
@@ -2949,13 +3050,13 @@ def _src_otx(domain: str) -> set[str]:
     resp = safe_get(url, timeout=SUBDOMAIN_SOURCE_TIMEOUT,
                     connect_timeout=10.0, headers=headers)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     try:
         data = resp.json()
     except (ValueError, requests.exceptions.RequestException):
-        return set()
+        return _source_fail('bad_response')
     if not isinstance(data, dict):
-        return set()
+        return _source_fail('bad_response')
     records = data.get('passive_dns') or []
     if not isinstance(records, list):
         return set()
@@ -2969,27 +3070,41 @@ def _src_certspotter(domain: str) -> set[str]:
     返回 [{dns_names: [host1, host2], ...}, ...]
     v1.4.7:加 SPYEYES_CERTSPOTTER_API_KEY 支持(免费层 100 req/h → 注册后宽很多;
     https://sslmate.com/account/api_credentials)"""
-    url = (f'https://api.certspotter.com/v1/issuances?domain={domain}'
-           f'&include_subdomains=true&expand=dns_names')
+    base = (f'https://api.certspotter.com/v1/issuances?domain={domain}'
+            f'&include_subdomains=true&expand=dns_names')
     api_key = (os.environ.get('SPYEYES_CERTSPOTTER_API_KEY') or '').strip()
     headers = {'Authorization': f'Bearer {api_key}'} if api_key else None
-    resp = safe_get(url, timeout=SUBDOMAIN_SOURCE_TIMEOUT,
-                    connect_timeout=10.0, headers=headers)
-    if resp is None or resp.status_code != 200:
-        return set()
-    try:
-        data = resp.json()
-    except (ValueError, requests.exceptions.RequestException):
-        return set()
-    if not isinstance(data, list):
-        return set()
+    # 结果按证书分页(每页约 100 张),之前只读第一页。匿名配额很紧,所以没有 key 时少翻几页
+    max_pages = CERTSPOTTER_MAX_PAGES_WITH_KEY if api_key else CERTSPOTTER_MAX_PAGES
     hosts: list = []
-    for entry in data:
-        if not isinstance(entry, dict):
-            continue
-        names = entry.get('dns_names') or []
-        if isinstance(names, list):
-            hosts.extend(n for n in names if isinstance(n, str))
+    after = ''
+    for _ in range(max_pages):
+        resp = safe_get(f'{base}&after={urllib.parse.quote(after)}' if after else base,
+                        timeout=SUBDOMAIN_SOURCE_TIMEOUT, connect_timeout=10.0, headers=headers)
+        # 后续页失败:保留已经拿到的(_run_source 只在一无所获时才算失败)
+        if resp is None or resp.status_code != 200:
+            _source_http_fail(resp)
+            break
+        try:
+            data = resp.json()
+        except (ValueError, requests.exceptions.RequestException):
+            data = None
+        if not isinstance(data, list):
+            _source_fail('bad_response')
+            break
+        last_id = None
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            last_id = entry.get('id') or last_id
+            names = entry.get('dns_names') or []
+            if isinstance(names, list):
+                hosts.extend(n for n in names if isinstance(n, str))
+        # 还有下一页时,响应头是 `Link: <...>; rel="next"; results="true"`
+        more = 'results="true"' in str(resp.headers.get('Link') or '')
+        if not more or not isinstance(last_id, str) or last_id == after:
+            break
+        after = last_id
     return _clean_subdomain_candidates(hosts, domain)
 
 
@@ -3002,13 +3117,13 @@ def _src_wayback(domain: str) -> set[str]:
            f'&output=json&fl=original&collapse=urlkey&limit=10000')
     resp = safe_get(url, timeout=SUBDOMAIN_SOURCE_TIMEOUT, connect_timeout=10.0)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     try:
         data = resp.json()
     except (ValueError, requests.exceptions.RequestException):
-        return set()
-    if not isinstance(data, list) or len(data) < 2:
-        return set()
+        return _source_fail('bad_response')
+    if not isinstance(data, list):
+        return _source_fail('bad_response')
     hosts: list[str] = []
     for row in data[1:]:  # 第一行是 header ["original"]
         if not isinstance(row, list) or not row:
@@ -3060,7 +3175,7 @@ def _src_subfinder(domain: str) -> set[str]:
     (PDCP_API_KEY / VIRUSTOTAL_API_KEY 等)— SpyEyes 不参与认证。"""
     bin_path = _has_subfinder()
     if not bin_path:
-        return set()
+        return _source_fail('not_installed')
     # subfinder 是用户主动安装的可信工具,bin_path 来自 shutil.which
     # (仅返 PATH 内可执行文件),domain 已 _normalize_domain 校验,
     # 参数全是字面量,shell=False(默认)。安全。
@@ -3072,9 +3187,9 @@ def _src_subfinder(domain: str) -> set[str]:
             timeout=SUBFINDER_TIMEOUT, shell=False,
         )
     except (subprocess.TimeoutExpired, OSError):
-        return set()
+        return _source_fail('network')
     if proc.returncode != 0:
-        return set()
+        return _source_fail('lookup_failed')
     out: list = []
     for line in proc.stdout.splitlines():
         line = line.strip()
@@ -3221,30 +3336,57 @@ def _stage_log(msg: str) -> None:
 
 
 def passive_collect_subdomains(domain: str, *, show_progress: bool = True) -> dict:
-    """并发拉取所有被动源,返回 {sources: {name: count}, candidates: set, errors: {name: True}}.
-    任何单源失败都被吞,只在 errors 中记录;调用方据此判断结果可信度。
+    """并发拉取所有被动源,返回 {sources: {name: count}, candidates: set,
+    errors: {name: 原因}, skipped: {name: 原因}}.
+    任何单源失败都被吞,只在 errors 中记录(原因代码见 _source_fail);调用方据此判断结果可信度。
+    skipped 是没参与的源(没装 subfinder),不算失败。
     show_progress=True 时每个源完成后输出一行到 stderr(消除"卡顿期"困惑)。"""
     candidates: set[str] = set()
     sources_count: dict = {}
     errors: dict = {}
+    skipped: dict = {}
     with ThreadPoolExecutor(max_workers=len(SUBDOMAIN_SOURCES)) as ex:
-        futures = {ex.submit(fn, domain): name for name, fn in SUBDOMAIN_SOURCES.items()}
+        futures = {ex.submit(_run_source, fn, domain): name for name, fn in SUBDOMAIN_SOURCES.items()}
         for fut in as_completed(futures):
             name = futures[fut]
             try:
-                hosts = fut.result()
+                hosts, reason = fut.result()
             except Exception as e:
-                errors[name] = True
+                errors[name] = type(e).__name__
                 sources_count[name] = 0
                 if show_progress:
                     _stage_log(f"   {Color.Re}{t('subdomain.source_err', name=name, err=str(e)[:60])}{Color.Reset}")
                 continue
             sources_count[name] = len(hosts)
             candidates |= hosts
+            if reason == 'not_installed':
+                skipped[name] = reason
+            elif reason:
+                errors[name] = reason
+                if show_progress:
+                    _stage_log(f"   {Color.Ye}{t('subdomain.source_err', name=name, err=_source_error_text(reason))}{Color.Reset}")
+                continue
             if show_progress:
                 color = Color.Gr if hosts else Color.Bl  # 命中 = 绿,空 = 蓝
                 _stage_log(f"   {color}{t('subdomain.source_done', name=name, n=len(hosts))}{Color.Reset}")
-    return {'sources': sources_count, 'candidates': candidates, 'errors': errors}
+    return {'sources': sources_count, 'candidates': candidates, 'errors': errors, 'skipped': skipped}
+
+
+def _cap_subdomain_candidates(hosts: set[str], domain: str, limit: int) -> tuple[set[str], int]:
+    """候选超过 limit 时选出最值得验证的,返回 (保留的, 丢掉的个数)。
+    优先级:主域自己 → 常见前缀的一级子域(www / mail / vpn …)→ 层级浅的 → 名字短的。
+    之前按字母序截断,大域名的 www、vpn 排在最后,总是最先被丢掉。"""
+    if len(hosts) <= limit:
+        return hosts, 0
+    common = set(_SUBDOMAIN_BUILTIN_WORDLIST)
+
+    def _rank(host: str) -> tuple:
+        if host == domain:
+            return (0, 0, 0, 0, host)
+        labels = host[:-len(domain) - 1].split('.')
+        return (1, 0 if len(labels) == 1 and labels[0] in common else 1, len(labels), len(host), host)
+
+    return set(sorted(hosts, key=_rank)[:limit]), len(hosts) - limit
 
 
 def _detect_wildcard_dns(domain: str, dns_timeout: float = SUBDOMAIN_DNS_TIMEOUT) -> bool:
@@ -3377,6 +3519,7 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
                         probe_timeout: float = SUBDOMAIN_HTTP_PROBE_TIMEOUT,
                         bruteforce: bool = False,
                         js_extract: bool = True,
+                        max_hosts: Optional[int] = None,
                         show_progress: bool = True) -> dict:
     """子域名枚举主入口。
 
@@ -3386,7 +3529,10 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
     3. _detect_wildcard_dns 探测 wildcard
     4. ThreadPoolExecutor 并发 DNS 解析每个候选
     5. 若 probe=True,对 alive 子域并发跑 HTTP probe
-    6. 截断到 SUBDOMAIN_MAX_RESULTS,按 host 字母序输出
+    6. 按 host 字母序输出
+
+    候选数超过 max_hosts(默认 SUBDOMAIN_MAX_RESULTS)时,只验证最值得看的那些,
+    丢掉的个数记入 _stats.truncated 并提示。
 
     返回结构:
       {'domain': str,                   # 规范化后的 punycode/lowercase
@@ -3397,7 +3543,8 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
           'http_status': int|None, 'title': str|None, 'scheme': str|None},
          ...
        ],
-       '_stats': {'total': int, 'alive': int, 'probed': int, 'errors': dict}
+       '_stats': {'total': int, 'alive': int, 'probed': int, 'errors': {源: 原因},
+                  'skipped': {源: 原因}, 'truncated': int, 'max_hosts': int}
       }
       失败:{'_error': i18n_msg}
     """
@@ -3436,9 +3583,11 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
         else:
             _stage_log(f"   {Color.Gr}{t('subdomain.wildcard_no')}{Color.Reset}")
 
-    # 3) DNS 解析 — 截断到 MAX 防巨型 wildcard 域(blogspot 等)拖垮
-    if len(candidates) > SUBDOMAIN_MAX_RESULTS:
-        candidates = set(sorted(candidates)[:SUBDOMAIN_MAX_RESULTS])
+    # 3) DNS 解析 — 候选数设上限,防巨型 wildcard 域(blogspot 等)拖垮
+    host_limit = max(1, max_hosts if max_hosts is not None else SUBDOMAIN_MAX_RESULTS)
+    candidates, truncated = _cap_subdomain_candidates(candidates, domain, host_limit)
+    if truncated and show_progress:
+        _stage_log(f"   {Color.Ye}{t('subdomain.truncated', skipped=truncated, limit=host_limit)}{Color.Reset}")
 
     if max_workers < 1:
         max_workers = 1
@@ -3484,14 +3633,14 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
         # v1.4.9:js_extract=True 时把 parent_domain 传给 probe,从 body 抽硬编码 host
         probe_parent = domain if js_extract else None
         with ThreadPoolExecutor(max_workers=http_workers) as ex:
-            futures = {ex.submit(_probe_one_subdomain, r['host'], probe_timeout,
-                                 probe_parent): r
-                       for r in alive_recs}
+            probe_futures = {ex.submit(_probe_one_subdomain, r['host'], probe_timeout,
+                                       probe_parent): r
+                             for r in alive_recs}
             try:
-                for fut in as_completed(futures):
-                    rec = futures[fut]
+                for probe_fut in as_completed(probe_futures):
+                    rec = probe_futures[probe_fut]
                     try:
-                        result = fut.result()
+                        result = probe_fut.result()
                     except Exception:
                         rec['http_status'] = None
                         probed += 1
@@ -3523,8 +3672,8 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
         known_hosts = {r['host'] for r in resolved}
         new_hosts = extracted_total - known_hosts
         # 截断到 MAX,避免恶意 / SPA 大页面引入几千个无关 host
-        if len(new_hosts) > SUBDOMAIN_MAX_RESULTS:
-            new_hosts = set(sorted(new_hosts)[:SUBDOMAIN_MAX_RESULTS])
+        new_hosts, js_truncated = _cap_subdomain_candidates(new_hosts, domain, host_limit)
+        truncated += js_truncated
         if new_hosts:
             if show_progress:
                 _stage_log(f"\n {Color.Cy}{t('subdomain.stage_js_extract', n=len(new_hosts))}{Color.Reset}")
@@ -3562,14 +3711,14 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
                 extra_probe_done = 0
                 extra_responsive = 0
                 with ThreadPoolExecutor(max_workers=http_workers) as ex:
-                    futures = {ex.submit(_probe_one_subdomain, r['host'],
-                                         probe_timeout, None): r
-                               for r in extra_alive}
+                    probe_futures = {ex.submit(_probe_one_subdomain, r['host'],
+                                               probe_timeout, None): r
+                                     for r in extra_alive}
                     try:
-                        for fut in as_completed(futures):
-                            rec = futures[fut]
+                        for probe_fut in as_completed(probe_futures):
+                            rec = probe_futures[probe_fut]
                             try:
-                                result = fut.result()
+                                result = probe_fut.result()
                             except Exception:
                                 rec['http_status'] = None
                                 probed += 1
@@ -3615,6 +3764,9 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
             'bruteforce_added': bruteforce_count,
             'js_extracted': js_extracted_count,
             'errors': passive.get('errors', {}),
+            'skipped': passive.get('skipped', {}),
+            'truncated': truncated,
+            'max_hosts': host_limit,
         },
     }
 
@@ -3635,7 +3787,8 @@ def _format_source_breakdown(data: dict) -> str:
     展示 ALL configured sources(包括返 0 的)+ 状态符号:
       ✓ N      源成功返 N 个 hosts
       ○ 0      源成功但返 0(API 限速 / 域无数据 / 没 key 等)
-      ✗ 错误    源抛异常(连接失败 / 超时 / etc)
+      ✗ 原因    源没查成(连不上 / 限流 / HTTP 503 …),不代表没有结果
+      – 未安装  可选工具没装(subfinder),没参与
 
     输入:enumerate_subdomains() 输出 dict
     输出:`✓ certspotter: 21  ○ crtsh: 0  ○ otx: 0  ✗ wayback (错误)  ✓ subfinder: 20`
@@ -3643,15 +3796,17 @@ def _format_source_breakdown(data: dict) -> str:
     """
     sources = data.get('sources') or {}
     errors = (data.get('_stats') or {}).get('errors') or {}
+    skipped = (data.get('_stats') or {}).get('skipped') or {}
     if not sources and not errors:
         return ''
     # 同时展示成功 + 错误的源(都按字母序)
     all_names = sorted(set(sources) | set(errors))
-    err_tag = t('subdomain.source_error_tag')
     parts = []
     for name in all_names:
         if errors.get(name):
-            parts.append(f'✗ {name} ({err_tag})')
+            parts.append(f'✗ {name} ({_source_error_text(errors[name])})')
+        elif skipped.get(name):
+            parts.append(f'– {name} ({_source_error_text(skipped[name])})')
         else:
             n = sources.get(name, 0)
             if n > 0:
@@ -3659,6 +3814,14 @@ def _format_source_breakdown(data: dict) -> str:
             else:
                 parts.append(f'○ {name}: 0')
     return '  '.join(parts)
+
+
+def _format_source_errors(errors: Any) -> str:
+    """没查成的数据源 + 原因,一行;没有则返回空串(域名邮箱的终端输出和各种报告共用)。"""
+    if not isinstance(errors, dict) or not errors:
+        return ''
+    return t('source.failed', items=' · '.join(
+        f'{name} ({_source_error_text(reason)})' for name, reason in sorted(errors.items())))
 
 
 def _filter_alive_only(data: dict) -> dict:
@@ -3812,6 +3975,27 @@ DOMAIN_EMAIL_PRIORITY_PATHS = (
     '/careers', '/press',
 )
 
+# 地址里带这些词的页面最可能写着邮箱:爬虫排队和 Wayback 选快照都优先看它们
+_CONTACT_URL_KEYWORDS = (
+    'contact', 'kontakt', 'contato', 'about', 'team', 'people', 'staff', 'imprint', 'impressum',
+    'support', 'help', 'press', 'lianxi',
+)
+
+
+def _is_contact_like_url(url: str) -> bool:
+    """地址(不看域名部分)里有没有联系 / 关于 / 团队一类的词。"""
+    try:
+        path = urllib.parse.urlsplit(url).path.lower()
+    except ValueError:
+        return False
+    return any(kw in path for kw in _CONTACT_URL_KEYWORDS)
+
+
+def _url_path_depth(url: str) -> int:
+    """路径有几级:`/contact` 是 1,`/a/b/c` 是 3。"""
+    return len([p for p in urllib.parse.urlsplit(url).path.split('/') if p])
+
+
 # 邮箱提取正则(比 EMAIL_RE 宽松,因为爬取场景可能含混杂上下文)
 # (?<![a-zA-Z0-9._%+-]) lookbehind 防 "abc@gmail.com" 被截成 "bc@gmail.com"
 _DOMAIN_EMAIL_EXTRACT_RE = re.compile(
@@ -3855,11 +4039,48 @@ def _is_email_relevant(email: str, target_domain: str) -> bool:
     return False
 
 
+# 内嵌 JSON / JS 里的转义:`\u0022@x.com` 直接套正则会得到不存在的 `u0022@x.com`,
+# `\njane@x.com` 会得到 `njane@x.com`。只还原 ASCII 字符,够用且不会产生孤立代理项。
+_JS_ASCII_ESCAPE_RE = re.compile(r'\\(?:u00|x)([0-7][0-9a-fA-F])')
+_JS_CONTROL_ESCAPE_RE = re.compile(r'\\[nrtbf]')
+# URL 编码里会贴在邮箱两侧或夹在中间的字符:空格 " ' , : < > @
+_PERCENT_ESCAPE_RE = re.compile(r'%(20|22|27|2[cC]|3[aAcCeE]|40)')
+# Cloudflare 的邮箱保护:页面里只有一串十六进制,第一个字节是异或密钥
+_CF_EMAIL_RE = re.compile(r'(?:data-cfemail=["\']|/cdn-cgi/l/email-protection#)((?:[0-9a-fA-F]{2}){4,256})\b')
+# 手写的防爬写法,只认带括号的:`jane [at] x.com` / `jane(at)x(dot)com`
+_BRACKET_AT_RE = re.compile(r'\s*[\[({]\s*(?:at|@)\s*[\])}]\s*', re.IGNORECASE)
+_BRACKET_DOT_RE = re.compile(r'\s*[\[({]\s*(?:dot|\.)\s*[\])}]\s*', re.IGNORECASE)
+
+
+def _decode_cf_email(hex_text: str) -> str:
+    """还原 Cloudflare 保护的邮箱;内容不合法时返回空串。"""
+    raw = bytes.fromhex(hex_text)
+    try:
+        return bytes(b ^ raw[0] for b in raw[1:]).decode('ascii')
+    except UnicodeDecodeError:
+        return ''
+
+
+def _normalize_email_text(text: str) -> str:
+    """提取邮箱前先还原常见的编码和防爬写法 —— 既去掉由转义字符拼出来的假邮箱,也找回被藏起来的真邮箱。"""
+    decoded = [_decode_cf_email(m.group(1)) for m in _CF_EMAIL_RE.finditer(text)]
+    if '\\' in text:
+        text = _JS_ASCII_ESCAPE_RE.sub(lambda m: chr(int(m.group(1), 16)), text)
+        text = _JS_CONTROL_ESCAPE_RE.sub(' ', text)
+    if '&' in text:
+        text = _html.unescape(text)
+    if '%' in text:
+        text = _PERCENT_ESCAPE_RE.sub(lambda m: chr(int(m.group(1), 16)), text)
+    text = _BRACKET_DOT_RE.sub('.', _BRACKET_AT_RE.sub('@', text))
+    return ' '.join([text, *decoded])
+
+
 def _extract_emails_from_text(text: str, target_domain: str) -> set[str]:
     """从一段文本(HTML / 纯文本)提取 target_domain 的邮箱。
     优先匹配 mailto: + 通用 email regex,合并去重。"""
     if not text:
         return set()
+    text = _normalize_email_text(text)
     found: set[str] = set()
     # mailto: 链接(优先 + 高可信)
     for m in _MAILTO_RE.finditer(text):
@@ -3884,13 +4105,13 @@ def _emails_from_crtsh(domain: str) -> set[str]:
     # v1.4.3:OSINT 源首次连接握手可能很慢(crt.sh ~5s),不能让 connect 卡 3s
     resp = safe_get(url, timeout=SUBDOMAIN_SOURCE_TIMEOUT, connect_timeout=10.0)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     try:
         data = resp.json()
     except (ValueError, requests.exceptions.RequestException):
-        return set()
+        return _source_fail('bad_response')
     if not isinstance(data, list):
-        return set()
+        return _source_fail('bad_response')
     found: set[str] = set()
     for entry in data:
         if not isinstance(entry, dict):
@@ -3908,7 +4129,7 @@ def _emails_from_whois(domain: str) -> set[str]:
         return set()
     result = whois_lookup(domain)
     if not isinstance(result, dict) or '_error' in result:
-        return set()
+        return _source_fail('lookup_failed')
     found: set[str] = set()
     val = result.get('emails')
     if isinstance(val, str):
@@ -3950,8 +4171,11 @@ def _emails_from_bing(domain: str) -> set[str]:
             resp = safe_get(url, timeout=15.0, connect_timeout=5.0,
                             headers=headers)
             if resp is None or resp.status_code != 200:
+                _source_http_fail(resp)
                 break  # captcha / rate limit → 跳过本 query 剩余页
             text = (resp.text or '')[:DOMAIN_EMAIL_MAX_BODY]
+            if 'id="b_results"' not in text:  # 正常结果页一定有结果容器,没有就是验证页
+                _source_fail('blocked')
             new_found = _extract_emails_from_text(text, domain)
             if not new_found:
                 break  # 结果页没新邮箱,后续页也大概率没,提早退出
@@ -3978,6 +4202,11 @@ def _emails_from_ddg(domain: str) -> set[str]:
         resp = safe_get(url, timeout=15.0, connect_timeout=5.0,
                         headers=headers)
         if resp is None or resp.status_code != 200:
+            # 反爬验证页用的是 202;继续换词再问也一样会被拦
+            if resp is not None and resp.status_code == 202:
+                _source_fail('blocked')
+                break
+            _source_http_fail(resp)
             continue
         text = (resp.text or '')[:DOMAIN_EMAIL_MAX_BODY]
         found |= _extract_emails_from_text(text, domain)
@@ -4001,26 +4230,22 @@ def _emails_from_wayback(domain: str) -> set[str]:
                f'&filter=statuscode:200&collapse=urlkey&limit=200')
     resp = safe_get(cdx_url, timeout=30.0, connect_timeout=10.0)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     try:
         data = resp.json()
     except (ValueError, requests.exceptions.RequestException):
-        return set()
-    if not isinstance(data, list) or len(data) < 2:
-        return set()
+        return _source_fail('bad_response')
+    if not isinstance(data, list):
+        return _source_fail('bad_response')
     # 优先抓"看起来是 contact / about / team 页"的(高邮箱密度)
     candidates: list = []
-    priority_kws = ('contact', 'about', 'team', 'imprint', 'support',
-                     'help', 'press', 'people', 'staff')
     for row in data[1:]:
         if not isinstance(row, list) or len(row) < 2:
             continue
         ts, orig = row[0], row[1]
         if not isinstance(orig, str):
             continue
-        url_lower = orig.lower()
-        priority = any(kw in url_lower for kw in priority_kws)
-        candidates.append((priority, ts, orig))
+        candidates.append((_is_contact_like_url(orig), ts, orig))
     # 优先页放前面
     candidates.sort(key=lambda x: not x[0])
     candidates = candidates[:50]
@@ -4039,23 +4264,21 @@ def _emails_from_wayback(domain: str) -> set[str]:
 
 def _emails_from_github(domain: str) -> set[str]:
     """v1.6.0:GitHub commit emails 挖掘 — 完全免费、无需 token(走未认证 API)。
-    流程:
-    1. 调 GitHub Search API 查 author-email 含 domain 的 commits
-    2. 拿到 commit URL → 转 .patch 端点拿 author email
-    3. regex 提邮箱
+    搜提交信息里出现的 `@域名`(Signed-off-by / Co-authored-by / 正文),再从提交信息、作者和提交者里
+    取邮箱。之前用 `author-email:域名` 限定词,它只匹配完整的邮箱地址,按域名搜永远是 0 条。
 
     限制:
-    - 未认证 rate limit:10 req/min(GitHub Search API)
-    - SpyEyes 未存 token → 严格按 rate limit 仅拿前 30 条结果
+    - 未认证 rate limit:10 req/min(GitHub Search API),只发 1 次请求、取最近 100 条
     - 用户可设 SPYEYES_GITHUB_TOKEN 环境变量提升到 30 req/min(可选)
     """
     found: set[str] = set()
-    api_url = (f'https://api.github.com/search/commits?q=author-email:{domain}'
-               f'&per_page=30&sort=committer-date&order=desc')
+    query = urllib.parse.quote(f'"@{domain}"')
+    api_url = (f'https://api.github.com/search/commits?q={query}'
+               f'&per_page=100')   # 不按时间排序:GitHub 的匹配很宽,按时间排会把不相关的排到前面
     headers = {
         # commits 搜索曾需 cloak-preview header,现已 stable 但兼容旧版仍接受
         'Accept': 'application/vnd.github.cloak-preview+json',
-        'User-Agent': 'SpyEyes-OSINT/1.6.0',
+        'User-Agent': f'SpyEyes/{__version__}',
     }
     # 可选:用户配置了 GITHUB token 时附上(rate limit 大幅提升)
     gh_token = (os.environ.get('SPYEYES_GITHUB_TOKEN') or '').strip()
@@ -4063,32 +4286,30 @@ def _emails_from_github(domain: str) -> set[str]:
         headers['Authorization'] = f'Bearer {gh_token}'
     resp = safe_get(api_url, timeout=20.0, connect_timeout=5.0, headers=headers)
     if resp is None or resp.status_code != 200:
-        return set()
+        return _source_http_fail(resp)
     try:
         data = resp.json()
     except (ValueError, requests.exceptions.RequestException):
-        return set()
+        return _source_fail('bad_response')
     if not isinstance(data, dict):
-        return set()
+        return _source_fail('bad_response')
     items = data.get('items') or []
     if not isinstance(items, list):
-        return set()
-    for item in items[:30]:
+        return _source_fail('bad_response')
+    for item in items:
         if not isinstance(item, dict):
             continue
-        # commit author 的 email 直接在 commit.author.email 字段
-        commit = item.get('commit') or {}
-        if isinstance(commit, dict):
-            author = commit.get('author') or {}
-            if isinstance(author, dict):
-                email = author.get('email')
-                if isinstance(email, str) and _is_email_relevant(email, domain):
-                    found.add(email.lower().strip())
-            committer = commit.get('committer') or {}
-            if isinstance(committer, dict):
-                email = committer.get('email')
-                if isinstance(email, str) and _is_email_relevant(email, domain):
-                    found.add(email.lower().strip())
+        commit = item.get('commit')
+        if not isinstance(commit, dict):
+            continue
+        texts = [commit.get('message')]
+        for role in ('author', 'committer'):
+            person = commit.get(role)
+            if isinstance(person, dict):
+                texts.append(person.get('email'))
+        for text in texts:
+            if isinstance(text, str):
+                found |= _extract_emails_from_text(text, domain)
     return found
 
 
@@ -4254,14 +4475,16 @@ def _crawl_domain_for_emails(domain: str, *,
         if len(seed_urls) >= max_pages * 2:
             break
 
-    # 3) 加优先路径作为补充种子
-    for p in DOMAIN_EMAIL_PRIORITY_PATHS:
-        seed_urls.add(f'https://{target}{p}')
+    # 3) 排队顺序:固定的优先路径(主页 / 联系 / 关于 …)→ sitemap 里像联系页的 → 其余的(层级浅的在前)。
+    #    之前种子放在 set 里,爬取顺序是随机的:sitemap 一大,页数预算常在碰到 /contact 之前就用完,
+    #    而且同一个站每次跑的结果都不一样。
+    ordered_seeds = [f'https://{target}{p}' for p in DOMAIN_EMAIL_PRIORITY_PATHS]
+    ordered_seeds += sorted(seed_urls, key=lambda u: (not _is_contact_like_url(u), _url_path_depth(u), u))
 
     # 4) BFS 队列:(url, depth)。deque O(1) 出队;enqueued 去重 —— 每个 URL 只入队一次
     #    (旧实现 list.pop(0) + 同一导航链接每页重复入队,大站队列会膨胀到数万条)
-    queue: deque = deque((u, 0) for u in seed_urls)
-    enqueued: set[str] = set(seed_urls)
+    enqueued: set[str] = set(ordered_seeds)
+    queue: deque = deque((u, 0) for u in dict.fromkeys(ordered_seeds))
     last_request_ts = 0.0
 
     def _fetch_page(url: str) -> Optional[str]:
@@ -4342,7 +4565,11 @@ def _crawl_domain_for_emails(domain: str, *,
                     continue
                 if abs_url and abs_url not in enqueued:
                     enqueued.add(abs_url)
-                    queue.append((abs_url, depth + 1))
+                    # 页面上链到的联系页插到队首;限制层级,免得 /support/articles/… 成百上千篇占满预算
+                    if _is_contact_like_url(abs_url) and _url_path_depth(abs_url) <= 2:
+                        queue.appendleft((abs_url, depth + 1))
+                    else:
+                        queue.append((abs_url, depth + 1))
     return {
         'emails': found_emails,
         'page_map': page_emails,  # email → first page url
@@ -4464,7 +4691,7 @@ def enumerate_domain_emails(domain: str, *,
                   'sitemap_found': bool, 'verified': int,
                   'targets_skipped': int,   # 页数预算不够、没爬的子域数
                   'robots_skipped': int,    # 被 robots.txt 挡下的 URL 数
-                  'errors': {source: 异常类名}}}
+                  'errors': {source: 原因代码}}}   # 见 _source_fail
     """
     normalized = _normalize_domain(domain)
     if normalized is None:
@@ -4487,19 +4714,24 @@ def enumerate_domain_emails(domain: str, *,
         _stage_log(f"\n {Color.Cy}{t('demails.stage_passive')}{Color.Reset}")
     source_errors: dict = {}
     with ThreadPoolExecutor(max_workers=len(DOMAIN_EMAIL_SOURCES)) as ex:
-        future_to_name = {ex.submit(fn, domain): name
+        future_to_name = {ex.submit(_run_source, fn, domain): name
                           for name, fn in DOMAIN_EMAIL_SOURCES.items()}
-        for fut in as_completed(future_to_name):
-            name = future_to_name[fut]
+        for src_fut in as_completed(future_to_name):
+            name = future_to_name[src_fut]
             try:
-                emails = fut.result()
+                emails, failure = src_fut.result()
             except Exception as e:
                 source_errors[name] = type(e).__name__
                 if show_progress:
                     _stage_log(f"   {Color.Re}{t('demails.source_err', name=name, err=type(e).__name__)}{Color.Reset}")
                 continue
-            for em in emails:
-                _add(em, name)
+            if failure:
+                source_errors[name] = failure
+                if show_progress:
+                    _stage_log(f"   {Color.Ye}{t('demails.source_err', name=name, err=_source_error_text(failure))}{Color.Reset}")
+                continue
+            for addr in emails:
+                _add(addr, name)
             if show_progress:
                 color = Color.Gr if emails else Color.Bl
                 _stage_log(f"   {color}[{name:>8}] {len(emails)} "
@@ -5309,25 +5541,28 @@ def print_username_results(results: dict, show_all: bool = False) -> None:
         print()
 
 
+# WHOIS 结果的展示顺序和标签(终端与各种报告共用)
+_WHOIS_FIELDS = (
+    ('domain',          'field.whois_domain'),
+    ('registrar',       'field.registrar'),
+    ('creation_date',   'field.creation_date'),
+    ('expiration_date', 'field.expiration_date'),
+    ('updated_date',    'field.updated_date'),
+    ('name_servers',    'field.name_servers'),
+    ('status',          'field.status'),
+    ('emails',          'field.emails'),
+    ('org',             'field.whois_org'),
+    ('country',         'field.whois_country'),
+)
+
+
 def print_whois(data: dict) -> None:
     _print_section_header('section.whois')
     print()
     if '_error' in data:
         print(f" {Color.Re}{data['_error']}{Color.Reset}")
         return
-    field_keys = [
-        ('domain',          'field.whois_domain'),
-        ('registrar',       'field.registrar'),
-        ('creation_date',   'field.creation_date'),
-        ('expiration_date', 'field.expiration_date'),
-        ('updated_date',    'field.updated_date'),
-        ('name_servers',    'field.name_servers'),
-        ('status',          'field.status'),
-        ('emails',          'field.emails'),
-        ('org',             'field.whois_org'),
-        ('country',         'field.whois_country'),
-    ]
-    for key, label_key in field_keys:
+    for key, label_key in _WHOIS_FIELDS:
         value = data.get(key)
         if isinstance(value, (list, tuple, set)):
             value = ', '.join(str(v) for v in value)
@@ -5394,6 +5629,9 @@ def print_domain_emails(data: dict) -> None:
     if by_src:
         breakdown = ', '.join(f"{k}={v}" for k, v in sorted(by_src.items()))
         print(f" {Color.Bl}{breakdown}{Color.Reset}")
+    failed = _format_source_errors(stats.get('errors'))
+    if failed:
+        print(f" {Color.Ye}{failed}{Color.Reset}")
     if stats.get('targets_skipped'):
         print(f" {Color.Bl}{t('demails.targets_capped', skipped=stats['targets_skipped'])}{Color.Reset}")
     if not stats.get('pages_crawled') and stats.get('robots_skipped'):
@@ -5496,6 +5734,8 @@ def print_subdomains(data: dict) -> None:
     print(f" {Color.Wh}{t('subdomain.summary', total=stats.get('total', 0), alive=stats.get('alive', 0), sources=sources_active)}{Color.Reset}")
     if data.get('wildcard_suspect'):
         print(f" {Color.Re}⚠ {t('subdomain.wildcard_warn')}{Color.Reset}")
+    if stats.get('truncated'):
+        print(f" {Color.Ye}⚠ {t('subdomain.truncated', skipped=stats['truncated'], limit=stats.get('max_hosts', stats.get('total', 0)))}{Color.Reset}")
     # v1.6.8:用新 _format_source_breakdown 显示完整 6 源状态(✅/⊘/❌)
     breakdown = _format_source_breakdown(data)
     if breakdown:
@@ -6558,6 +6798,164 @@ def _to_markdown(prefix: str, data: Any) -> str:
     return '\n'.join(lines)
 
 
+# ====================================================================
+# 报告内容块:把「报告里写什么」和「画成什么样」分开
+# ====================================================================
+# 各命令的 _*_blocks() 只产出下面几种块(文本都是未转义的原文),PDF / HTML / XMind 各自渲染。
+# 新增字段或章节只改一处,不会再出现「HTML 有这一节、PDF 没有」。
+class _Cell(NamedTuple):
+    """表格单元格。kind 供渲染器着色:ok / redir / warn / err(HTTP 状态)、code(等宽)。"""
+    text: str
+    href: str = ''
+    kind: str = ''
+
+
+class _Heading(NamedTuple):
+    text: str
+    level: int = 3
+
+
+class _Para(NamedTuple):
+    """kind: lead(概要)/ note(次要说明)/ warn / error"""
+    text: str
+    kind: str = 'note'
+
+
+class _TableBlock(NamedTuple):
+    """weights 是各列的相对宽度;dim 里的行号弱化显示(没解析到的子域名)。"""
+    cols: list
+    rows: list
+    weights: tuple
+    dim: frozenset = frozenset()
+
+
+def _kv_block(pairs) -> _TableBlock:
+    """「字段 / 值」表,跳过空值。pairs: [(标签, 值), ...]"""
+    rows = [[_Cell(str(label)), _Cell(_flatten_value(value))]
+            for label, value in pairs if value not in (None, '', [], {}, ())]
+    return _TableBlock([t('report.field'), t('report.value')], rows, (27, 73))
+
+
+def _whois_blocks(data: dict) -> list:
+    return [_kv_block((t(label_key), data.get(key)) for key, label_key in _WHOIS_FIELDS)]
+
+
+def _mx_blocks(data: dict) -> list:
+    rows = [[_Cell(str(r.get('preference', ''))), _Cell(str(r.get('exchange', '')), kind='code')]
+            for r in data.get('records') or []]
+    return [_TableBlock([t('report.priority'), t('report.mail_server')], rows, (15, 85))]
+
+
+def _status_cell(status: Any) -> _Cell:
+    """HTTP 状态码单元格,按 2xx / 3xx / 4xx / 5xx 分类。"""
+    if not isinstance(status, int):
+        return _Cell('')
+    kind = 'ok' if 200 <= status < 300 else 'redir' if 300 <= status < 400 else 'warn' if 400 <= status < 500 else 'err'
+    return _Cell(str(status), kind=kind)
+
+
+def _platform_hits_block(result: dict) -> _TableBlock:
+    rows = [[_Cell(name), _Cell(url, href=url)] for name, url in _platform_only(result).items() if url]
+    return _TableBlock([t('report.platform'), t('report.url')], rows, (27, 73))
+
+
+def _investigate_blocks(data: dict, query: str) -> list:
+    """综合调查:WHOIS → MX → 子域名 → IP → 邮箱 → 用户名足迹。某个任务失败只影响它自己那一节。"""
+    stats = data.get('_stats') or {}
+    tasks = data.get('tasks') or {}
+    pivots = data.get('pivots') or {}
+    out: list = [
+        _Heading(t('investigate.title', target=data.get('target', query)), 2),
+        _Para(t('investigate.summary', tasks_done=stats.get('tasks_done', 0), tasks_failed=stats.get('tasks_failed', 0),
+                pivots_done=stats.get('pivots_done', 0), elapsed=data.get('elapsed', 0)), 'lead'),
+    ]
+    if stats.get('budget_exceeded'):
+        out.append(_Para(t('investigate.budget_exceeded'), 'warn'))
+    trunc = stats.get('truncated') or {}
+    if trunc.get('ips') or trunc.get('emails'):
+        out.append(_Para(t('investigate.truncated', ips=trunc.get('ips', 0), emails=trunc.get('emails', 0))))
+
+    def _task(name: str) -> tuple[dict, list]:
+        """返回 (任务结果, 出错时要显示的块)。"""
+        res = tasks.get(name)
+        if not isinstance(res, dict) or not res:
+            return {}, [_Para(t('investigate.no_data'))]
+        if '_error' in res:
+            return {}, [_Para(str(res['_error']), 'error')]
+        return res, []
+
+    out.append(_Heading(t('investigate.section_whois')))
+    res, err = _task('whois')
+    out += err or _whois_blocks(res)
+
+    out.append(_Heading(t('investigate.section_mx')))
+    res, err = _task('mx')
+    out += err or _mx_blocks(res)
+
+    out.append(_Heading(t('investigate.section_subdomain')))
+    res, err = _task('subdomain')
+    out += err
+    if res:
+        alive = [s for s in res.get('subdomains') or [] if isinstance(s, dict) and s.get('alive')]
+        out.append(_Para(t('investigate.subdomain_summary', alive=len(alive),
+                           total=(res.get('_stats') or {}).get('total', 0)), 'lead'))
+        rows = []
+        for s in alive:
+            host = s.get('host', '')
+            rows.append([_Cell(host, href=f"{s.get('scheme') or 'https'}://{host}/"),
+                         _Cell(', '.join((s.get('a') or []) + (s.get('aaaa') or []))),
+                         _status_cell(s.get('http_status')), _Cell(s.get('title') or '')])
+        if rows:
+            out.append(_TableBlock([t('subdomain.col_host'), t('subdomain.col_ip'), t('subdomain.col_status'),
+                                    t('subdomain.col_title')], rows, (34, 28, 10, 28)))
+
+    out.append(_Heading(t('investigate.section_ip_pivot')))
+    rows = []
+    for ip, info in (pivots.get('ips') or {}).items():
+        if not isinstance(info, dict):
+            continue
+        if '_error' in info:
+            rows.append([_Cell(ip, kind='code'), _Cell(f"❌ {info['_error']}"), _Cell(''), _Cell('')])
+            continue
+        raw_conn = info.get('connection')
+        conn: dict = raw_conn if isinstance(raw_conn, dict) else {}
+        asn = conn.get('asn')
+        rows.append([_Cell(ip, kind='code'),
+                     _Cell(localized_country(info.get('country_code'), info.get('country') or '') or '-'),
+                     _Cell(str(conn.get('org') or info.get('org') or '-')), _Cell(f'AS{asn}' if asn else '')])
+    out.append(_TableBlock(['IP', t('field.country'), t('field.org'), 'ASN'], rows, (28, 20, 38, 14))
+               if rows else _Para(t('investigate.no_data')))
+
+    out.append(_Heading(t('investigate.section_emails')))
+    res, err = _task('emails')
+    out += err
+    if res:
+        e_stats = res.get('_stats') or {}
+        out.append(_Para(t('investigate.email_summary', total=e_stats.get('total', 0),
+                           pages=e_stats.get('pages_crawled', 0)), 'lead'))
+        failed = _format_source_errors(e_stats.get('errors'))
+        if failed:
+            out.append(_Para(failed))
+        rows = [[_Cell(e.get('address', ''), href=f"mailto:{e.get('address', '')}"),
+                 _Cell(', '.join(e.get('sources') or []))]
+                for e in res.get('emails') or [] if isinstance(e, dict)]
+        if rows:
+            out.append(_TableBlock([t('demails.col_address'), t('demails.col_sources')], rows, (55, 45)))
+
+    out.append(_Heading(t('investigate.section_user_pivot')))
+    users = {a: u for a, u in (pivots.get('users') or {}).items() if isinstance(u, dict)}
+    if not users:
+        out.append(_Para(t('investigate.no_data')))
+    for addr, user in users.items():
+        out.append(_Heading(f"{addr} ({user.get('local_part', '')})", 4))
+        if '_error' in user:
+            out.append(_Para(str(user['_error']), 'error'))
+            continue
+        hits = _platform_hits_block(user.get('result') or {})
+        out.append(hits if hits.rows else _Para(t('investigate.no_data')))
+    return out
+
+
 # PDF CJK 字体缓存:reportlab 默认 Helvetica/Times 不含 CJK glyph,中文显示成 □
 # 注册一次内置 CID 字体 STSong-Light(简中,reportlab 自带,无需外部 TTF,跨平台 work)
 _PDF_FONT: Optional[str] = None
@@ -6748,6 +7146,59 @@ def _pdf_story(prepared: str, style) -> Any:
     """story 段 Paragraph 工厂(支持 <b>/<i>/<br/> 等内联标签 + 自动中英字体回退)。
     用于标题、heading、元数据等"非表格单元格"位置。"""
     return _rl_paragraph(_pdf_inline_html(prepared), style)
+
+
+_PDF_CELL_CHUNK = 900  # 单元格每段最多这么多字符(最窄的列里也排得进一页)
+
+
+def _pdf_split_long_row(texts: list) -> list:
+    """把超长单元格拆成几行续行:reportlab 的一行不能跨页,一格放不进一页时整份 PDF 都会生成失败。
+    尽量在分隔符后面断开;续行里其它列留空。"""
+    columns = []
+    for text in texts:
+        text = str(text or '')
+        chunks = []
+        while len(text) > _PDF_CELL_CHUNK:
+            cut = max(text.rfind(sep, 0, _PDF_CELL_CHUNK) + len(sep) for sep in (', ', '; ', ' '))
+            if cut < _PDF_CELL_CHUNK // 2:
+                cut = _PDF_CELL_CHUNK
+            chunks.append(text[:cut].rstrip())
+            text = text[cut:]
+        chunks.append(text)
+        columns.append(chunks)
+    height = max(len(c) for c in columns)
+    return [[c[i] if i < len(c) else '' for c in columns] for i in range(height)]
+
+
+def _pdf_render_blocks(blocks: list, styles, font_name: str) -> list:
+    """内容块 → reportlab flowables。"""
+    story: list = []
+    for block in blocks:
+        if isinstance(block, _Heading):
+            style = styles['Heading2'] if block.level == 2 else styles['Heading3']
+            if block.level > 3:
+                style = styles['Normal']
+            story.append(_pdf_story(f'<b>{_pdf_esc(block.text)}</b>', style))
+            if block.level > 3:
+                story.append(_rl_spacer(1, 4))
+        elif isinstance(block, _Para):
+            text = _pdf_esc(block.text)
+            if block.kind in ('warn', 'error'):
+                text = f'<font color="#c8102e"><b>⚠ {text}</b></font>'
+            elif block.kind == 'lead':
+                text = f'<b>{text}</b>'
+            story.append(_pdf_story(text, styles['Normal']))
+            story.append(_rl_spacer(1, 6))
+        elif block.rows:
+            rows = [[_pdf_para(c, styles['Normal'], bold=True) for c in block.cols]]
+            for row in block.rows:
+                rows += [[_pdf_para(text, styles['Normal']) for text in part]
+                         for part in _pdf_split_long_row([cell.text for cell in row])]
+            total = sum(block.weights)
+            table = _rl_table(rows, colWidths=[520 * w / total for w in block.weights], repeatRows=1)
+            table.setStyle(_pdf_table_style(font_name, 8))
+            story += [table, _rl_spacer(1, 12)]
+    return story
 
 
 def _to_pdf(prefix: str, data: Any, out_path: str) -> Optional[str]:
@@ -7042,6 +7493,8 @@ def _to_pdf(prefix: str, data: Any, out_path: str) -> Optional[str]:
                 ('ALIGN', (3, 1), (3, -1), 'CENTER'),  # status 列居中
             ]))
             story.append(tbl)
+        elif cmd == 'investigate' and isinstance(data, dict) and 'tasks' in data:
+            story += _pdf_render_blocks(_investigate_blocks(data, prefix.partition('_')[2]), styles, font_name)
         elif isinstance(data, dict):
             story.append(_pdf_story(
                 f"<b>{cmd.upper()} {_pdf_esc(t('report.info_for'))}:</b> {query}", styles['Heading2']))
@@ -7054,11 +7507,8 @@ def _to_pdf(prefix: str, data: Any, out_path: str) -> Optional[str]:
             for k, v in items:
                 if v is None or v == '':
                     continue
-                v_str = _flatten_value(v)
-                table_data.append([
-                    _pdf_para(k, styles['Normal']),
-                    _pdf_para(v_str, styles['Normal']),
-                ])
+                for part in _pdf_split_long_row([k, _flatten_value(v)]):
+                    table_data.append([_pdf_para(text, styles['Normal']) for text in part])
             tbl = _rl_table(table_data, colWidths=[140, 380], repeatRows=1)
             tbl.setStyle(_pdf_table_style(font_name, 10))
             story.append(tbl)
@@ -9349,6 +9799,7 @@ _positive_int = _int_range(1, 200)
 # domain-emails --max-pages:默认 200,交互菜单「深度」档是 500 →
 # 上限不能沿用 200(之前 CLI `--max-pages 500` 直接被 argparse 拒绝,与菜单/文档矛盾)
 _max_pages_int = _int_range(1, DOMAIN_EMAIL_MAX_PAGES_LIMIT)
+_max_hosts_int = _int_range(1, SUBDOMAIN_MAX_HOSTS_LIMIT)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -9478,6 +9929,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--no-js-extract', action='store_true', dest='no_js_extract',
                     help='Skip JS/HTML body extraction of additional hostnames'
                          ' (default: enabled, scans probe response bodies for *.<domain>)')
+    sp.add_argument('--max-hosts', type=_max_hosts_int, default=SUBDOMAIN_MAX_RESULTS, dest='max_hosts',
+                    help='Max candidate hostnames to verify via DNS / HTTP'
+                         f' (default: {SUBDOMAIN_MAX_RESULTS}, max {SUBDOMAIN_MAX_HOSTS_LIMIT};'
+                         ' likely-important names are checked first)')
 
     # v1.4.0: 域名邮箱枚举(OSINT email harvest)
     sp = sub.add_parser('domain-emails', parents=[common],
@@ -9603,6 +10058,7 @@ def _run_subdomain_batch(args: argparse.Namespace) -> int:
                 probe_timeout=args.timeout,
                 bruteforce=getattr(args, 'bruteforce', False),
                 js_extract=not getattr(args, 'no_js_extract', False),
+                max_hosts=getattr(args, 'max_hosts', None),
                 show_progress=not args.json,
             )
         except KeyboardInterrupt:
@@ -9803,6 +10259,7 @@ def run_cli(args: argparse.Namespace) -> int:
             probe_timeout=args.timeout,
             bruteforce=getattr(args, 'bruteforce', False),
             js_extract=not getattr(args, 'no_js_extract', False),
+            max_hosts=getattr(args, 'max_hosts', None),
             show_progress=not args.json,
         )
         save_prefix = f'subdomain_{args.domain}'
@@ -10034,6 +10491,7 @@ def main() -> int:
 
     parser = build_parser()
     args = parser.parse_args()
+    _raise_fd_limit()  # macOS 终端默认只允许 256 个,扫用户名 / 子域名时不够用
 
     if getattr(args, 'no_color', False):
         Color.disable()

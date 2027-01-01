@@ -664,7 +664,10 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
      - 没装则零开销跳过,装了立即接力使用,无需任何配置代码改动
      - 安装:`brew install subfinder`(macOS)/ `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest`(Linux)
      - 配置 `~/.config/subfinder/provider-config.yaml` 解锁更多源
-   - 任何一源挂掉 / 限速,其它源继续工作;统计落到 `errors` 字段
+   - 任何一源挂掉 / 限速,其它源继续工作;终端和报告里会写明原因(`✗ wayback (HTTP 503)`、`✗ hackertarget (被限流或配额用完)`),
+     和「查过了、确实没有」(`○ otx: 0`)区分开。JSON 里对应 `_stats.errors`,没装的可选工具记在 `_stats.skipped`
+   - 候选超过 5000 个时先验证重要的(主域、`www` / `mail` / `vpn` 等常见前缀、层级浅的),其余跳过并提示数量;
+     用 `--max-hosts` 调整(最大 50000)
 
 1.5. **DNS 字典爆破(v1.4.9,opt-in)**:
    - `--bruteforce` 启用 / `SPYEYES_BRUTEFORCE=1` 等价
@@ -690,7 +693,8 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
      "a": ["104.20.23.154"], "aaaa": ["2606:4700:..."], "cname": null,
      "http_status": 200, "title": "Example Domain", "scheme": "https"}
   ],
-  "_stats": {"total": 8, "alive": 1, "probed": 1, "bruteforce_added": 0, "js_extracted": 0, "errors": {}}
+  "_stats": {"total": 8, "alive": 1, "probed": 1, "bruteforce_added": 0, "js_extracted": 0,
+             "errors": {}, "skipped": {}, "truncated": 0, "max_hosts": 5000}
 }
 ```
 
@@ -706,6 +710,7 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 | `--alive-only` | 只保留活跃子域 —— **终端、JSON 和所有导出报告**都过滤;检测到通配符 DNS 时自动切严格模式(必须有 HTTP 响应或真实 CNAME 才算活) |
 | `--bruteforce` | 启用 DNS 字典爆破(opt-in;内置 ~220 前缀,`SPYEYES_DNS_WORDLIST=/path` 自定义,`SPYEYES_BRUTEFORCE=1` 等价) |
 | `--no-js-extract` | 关闭 JS/HTML body host 提取(默认开) |
+| `--max-hosts N` | 最多验证多少个候选(默认 5000,最大 50000) |
 
 **示例**:
 

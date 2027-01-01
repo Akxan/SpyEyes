@@ -256,12 +256,13 @@ class TestGetSession:
         assert a1 is not main and b1 is not main
         assert gt._get_session() is main      # 别的线程建 session 不影响本线程
 
-    def test_session_has_browser_ua_and_big_no_retry_pool(self):
+    def test_session_has_browser_ua_and_small_no_retry_pool(self):
         session = gt._get_session()
         assert session.headers['User-Agent'] == gt.DEFAULT_HEADERS['User-Agent']
         https = session.get_adapter('https://example.test/')
         assert session.get_adapter('http://example.test/') is https
-        assert (https._pool_connections, https._pool_maxsize) == (200, 200)
+        # 每线程一个 Session:保留的空闲连接必须很少,否则 150 线程会攥着上千条连接(见 TestFdLimit)
+        assert (https._pool_connections, https._pool_maxsize) == (2, 2)
         assert https.max_retries.total == 0   # 重试会让 150 线程扫描的长尾延迟翻倍
 
 

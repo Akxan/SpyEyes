@@ -30,7 +30,7 @@ ruff check .
 mypy spyeyes tools/build_platforms.py --ignore-missing-imports
 bandit -c pyproject.toml -r spyeyes/ tools/ -ll   # -ll = 只报 MEDIUM 及以上;不带 -c 时 pyproject 里的 skips 不生效
 
-# 测试(CI 用 --timeout=15 --timeout-method=thread);全量约 2 秒,全部 mock 无真实网络
+# 测试(CI 用 --timeout=15 --timeout-method=thread);全量约 30 秒(负载高时更久;可按文件拆开并行跑),全部 mock 无真实网络
 pytest tests/ -v
 pytest tests/ --cov=spyeyes --cov-report=term-missing
 pytest tests/test_spyeyes.py::TestTrackIp -v          # 单个类
@@ -87,8 +87,9 @@ WHOIS/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚举 → investig
 - `DOMAIN_EMAIL_SOURCES` → `crtsh`、`whois`、`bing`、`ddg`、`wayback`、`github`。
   每个 `_emails_from_*` 返回经 `_is_email_relevant` 过滤的 `set[str]`。
 
-两者都用 `ThreadPoolExecutor(max_workers=len(...))` 并发,**单源失败一律静默吞掉**
-(返回空集 + 记录错误)。不要引入源之间的耦合 —— 约定是"任何一源挂掉,其余照常工作"。
+两者都用 `ThreadPoolExecutor(max_workers=len(...))` 并发,通过 `_run_source` 调用。**单源失败不抛异常、不影响其它源**
+(返回空集);失败时 `return _source_fail('原因代码')` / `_source_http_fail(resp)`,原因进 `_stats.errors` 并显示给用户 ——
+直接 `return set()` 只表示「查过了、确实没有」,两者不能混(以前混在一起,Wayback 挂了看着像没有结果)。不要引入源之间的耦合 —— 约定是"任何一源挂掉,其余照常工作"。
 `bandit.skips=["B110","B112"]` 就是为此;不要在这种 OSINT 源模式之外新增裸 `except: pass`。
 测试用 `monkeypatch.setitem(gt.SUBDOMAIN_SOURCES, name, fn)` 替换数据源 —— 函数是
 通过 dict 查找调用的,对模块函数 `setattr` 不起作用。
@@ -113,6 +114,11 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
 `max_pivot_emails`、`budget`。预算只能截停 *pivot* —— 阶段 1 的线程无法取消,
 总会在各自超时内跑完。`graph`(nodes/edges)由 `_build_investigate_graph` 生成,
 `_to_graph_html` 负责渲染。
+
+### 报告内容块
+`_*_blocks()` 产出与格式无关的内容块(`_Heading` / `_Para` / `_TableBlock`,文本都是**未转义**的原文),由各格式渲染
+(PDF:`_pdf_render_blocks`)。综合调查走这条路;新增章节改 `_investigate_blocks` 一处即可。
+PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆开,否则整份 PDF 生成失败。
 
 ### 报告生成(`--save`)
 `_maybe_save(target, prefix, data)` 按文件后缀分发:
@@ -208,7 +214,10 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
   这是对付「只看 HTTP 200」平台误报的办法 —— 实测借用上游内容规则反而大幅增加漏判,不要再走那条路。
 
 ### HTTP 工具
-- `_get_session()` 返回线程本地的 `requests.Session`(连接池 200,150 线程用户名扫描时复用连接)。
+- `_get_session()` 返回线程本地的 `requests.Session`。每个线程只为 2 个主机保留空闲连接(`_SESSION_KEPT_HOSTS`),
+  **不要调大**:扫用户名时每个平台都是不同主机,曾经设成 200,150 个线程攥着上千条连接不放,超过 macOS 终端默认的
+  256 个文件描述符后,剩下的平台全被误报成「网络错误」。`main()` 启动时用 `_raise_fd_limit()` 把上限提到 4096,
+  提不上去时 `_cap_workers` 收紧并发。
 - `safe_get(url, timeout=, connect_timeout=)` 返回 `Response | None`,永不抛异常。新的外呼一律
   用它。`connect_timeout` 默认 `min(3, timeout)`;慢的 OSINT 源传 `connect_timeout=10.0` +
   `SUBDOMAIN_SOURCE_TIMEOUT=45.0`(crt.sh 冷启动 TLS 握手很慢)。

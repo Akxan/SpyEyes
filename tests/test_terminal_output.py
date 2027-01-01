@@ -2277,7 +2277,7 @@ class TestRunCliHumanOutput:
         assert gt.run_cli(cli('subdomain', 'example.com')) == 0
         assert enum.calls == [(('example.com',), {'probe': True, 'max_workers': 30, 'probe_timeout': 4.0,
                                                   'bruteforce': False, 'js_extract': True,
-                                                  'show_progress': True})]
+                                                  'max_hosts': 5000, 'show_progress': True})]
         lines = capsys.readouterr().out.splitlines()
         assert ' 共发现 4 个 · 活跃 3 个 · 来自 2 个数据源' in lines
         assert ' [ - ] old.example.com' in lines
@@ -2287,9 +2287,10 @@ class TestRunCliHumanOutput:
     def test_subdomain_flags_are_passed_through(self, fake):
         enum = fake('enumerate_subdomains', subdomain_data())
         gt.run_cli(cli('subdomain', 'example.com', '--no-probe', '--workers', '5', '--timeout', '1.5',
-                       '--bruteforce', '--no-js-extract'))
+                       '--bruteforce', '--no-js-extract', '--max-hosts', '9000'))
         assert enum.calls[0][1] == {'probe': False, 'max_workers': 5, 'probe_timeout': 1.5,
-                                    'bruteforce': True, 'js_extract': False, 'show_progress': True}
+                                    'bruteforce': True, 'js_extract': False, 'max_hosts': 9000,
+                                    'show_progress': True}
 
     def test_subdomain_alive_only_hides_dead_hosts(self, fake, capsys):
         fake('enumerate_subdomains', subdomain_data())

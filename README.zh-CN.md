@@ -228,6 +228,7 @@ python3 -m spyeyes subdomain example.com --bruteforce                        # �
 SPYEYES_DNS_WORDLIST=~/all.txt spyeyes subdomain example.com --bruteforce    # 自定义大字典
 python3 -m spyeyes subdomain example.com --alive-only --save report.html     # 只保留活跃子域(报告整洁)
 python3 -m spyeyes subdomain example.com --no-js-extract --no-probe          # 仅纯被动,最快
+python3 -m spyeyes subdomain example.com --max-hosts 20000                  # 超大域名(默认最多验证 5000 个候选)
 python3 -m spyeyes subdomain example.com --json | jq '.subdomains[] | select(.alive)'
 
 # 批量域名扫描

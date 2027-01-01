@@ -3239,7 +3239,7 @@ class TestPassiveCollectSubdomains:
         monkeypatch.setitem(gt.SUBDOMAIN_SOURCES, 'wayback', lambda d: set())
         result = gt.passive_collect_subdomains('example.com')
         assert 'good.example.com' in result['candidates']
-        assert result['errors'].get('crtsh') is True
+        assert result['errors'] == {'crtsh': 'RuntimeError'}
 
 
 class TestEnumerateSubdomains:

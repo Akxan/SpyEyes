@@ -243,6 +243,7 @@ python3 -m spyeyes subdomain example.com --bruteforce                        # a
 SPYEYES_DNS_WORDLIST=~/all.txt spyeyes subdomain example.com --bruteforce    # custom big wordlist
 python3 -m spyeyes subdomain example.com --alive-only --save report.html     # only alive subs (cleaner report)
 python3 -m spyeyes subdomain example.com --no-js-extract --no-probe          # passive only, fastest
+python3 -m spyeyes subdomain example.com --max-hosts 20000                  # very large domains (default: verify up to 5000 candidates)
 python3 -m spyeyes subdomain example.com --json | jq '.subdomains[] | select(.alive)'
 
 # Batch domain scan
