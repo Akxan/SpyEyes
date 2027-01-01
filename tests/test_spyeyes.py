@@ -1552,8 +1552,9 @@ class TestWhoisLookup:
         """python-whois 在罕见 TLD 上可能返回 None 而非抛异常。"""
         if not gt.HAS_WHOIS:
             pytest.skip('whois 依赖未安装')
-        with patch.object(gt.whois, 'whois', return_value=None):
-            result = gt.whois_lookup('weird.tld')
+        with patch.object(gt.whois, 'whois', return_value=None), \
+                patch.object(gt, '_rdap_query', return_value=(None, 'rdap_unsupported')):
+            result = gt.whois_lookup('weird.tld', providers=False)
         assert '_error' in result
 
     def test_empty_domain(self):
@@ -2202,8 +2203,9 @@ class TestWhoisDateList:
             'org': 'Test Org',
             'country': 'US',
         })()
-        with patch.object(gt.whois, 'whois', return_value=fake_w):
-            result = gt.whois_lookup('test.com')
+        with patch.object(gt.whois, 'whois', return_value=fake_w), \
+                patch.object(gt, '_rdap_query', return_value=(None, 'network')):
+            result = gt.whois_lookup('test.com', providers=False)
         assert isinstance(result['updated_date'], list), \
             "list[datetime] 应序列化为 list of str，不是 repr 字符串"
         assert len(result['updated_date']) == 2

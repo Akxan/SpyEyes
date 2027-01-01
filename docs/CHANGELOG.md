@@ -23,6 +23,18 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - **GitHub 邮箱来源几乎查不到东西**:`author-email:` 只认完整邮箱,按域名搜是 0 条。改为搜提交信息里的 `@域名`。
 - **`investigate` 的 PDF 在数据较多时生成失败**:现在有专门的分节排版;其它命令遇到超长内容也会自动分行,不再失败。
 
+### ✨ 域名信息更全:注册信息 + 服务器 / DNS / 邮件供应商
+
+- **`whois` 新增 RDAP 数据源**(WHOIS 的官方继任者,走 HTTPS)。很多网络会拦掉 WHOIS 用的 43 端口,之前在这种环境里
+  一个域名都查不出来。现在先查 RDAP,查不到或缺关键字段时再用 WHOIS 补;`.cn`、`.de`、`.io` 等还没有提供 RDAP 的后缀
+  仍只能走 WHOIS。RDAP 服务器名单来自 IANA,在本地缓存 7 天(`~/.spyeyes/.rdap_servers.json`)。
+- **新增字段**:负责人、地址、电话、注册商网址和编号、DNSSEC、投诉邮箱 / 电话、数据来源。
+  被隐私保护隐藏的会写明「已隐藏」;登记的是隐私代理公司时会注明「不是真正的所有人」。
+- **新增供应商识别**:网站服务器属于哪家服务商、在哪个国家,DNS 和邮箱各由谁提供,前面有没有套 CDN
+  (套了 CDN 时会提醒:看到的是 CDN 节点,不是真实源站)。注册信息查不到时,这部分仍然会给出。
+- 输入子域名(`www.example.com`)会自动查它的主域名;域名没注册时直接说明,不再报一段原始错误。
+- JSON 中的日期来自 RDAP 时为 UTC 的 `YYYY-MM-DD HH:MM:SS`,域名和 DNS 服务器统一为小写。
+
 ### ✨ 改进
 
 - 能还原被隐藏的邮箱:Cloudflare 邮箱保护、HTML 实体编码、`jane [at] example [dot] com` 写法。

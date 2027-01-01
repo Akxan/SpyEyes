@@ -16,6 +16,7 @@ Licensed under the Apache License, Version 2.0
 
 import argparse
 import csv as _csv
+import datetime
 import html as _html
 import importlib.util
 import io as _io
@@ -38,7 +39,7 @@ import uuid as _uuid
 import zipfile as _zipfile
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 import phonenumbers
 import requests
@@ -270,20 +271,24 @@ def _read_update_cache() -> Optional[dict]:
         return None
 
 
-def _write_update_cache(data: dict) -> None:
+def _write_json_atomic(path: str, data: Any) -> None:
     """原子写(tmp + os.replace):后台 daemon 线程可能在进程退出时被中途杀掉,
-    直接覆盖写会留下半截 JSON(读取侧虽容错,但会丢掉有效缓存)。"""
-    tmp = f'{UPDATE_CACHE_FILE}.{os.getpid()}.tmp'
+    直接覆盖写会留下半截 JSON(读取侧虽容错,但会丢掉有效缓存)。写不进去就算了 —— 都只是缓存。"""
+    tmp = f'{path}.{os.getpid()}.tmp'
     try:
-        os.makedirs(os.path.dirname(UPDATE_CACHE_FILE) or '.', exist_ok=True)
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, UPDATE_CACHE_FILE)
+        os.replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
         except OSError:
             pass
+
+
+def _write_update_cache(data: dict) -> None:
+    _write_json_atomic(UPDATE_CACHE_FILE, data)
 
 
 def _fetch_latest_version_from_github() -> Optional[str]:
@@ -511,6 +516,21 @@ TRANSLATIONS: dict = {
         'field.emails':         'Emails',
         'field.whois_org':      'Organization',
         'field.whois_country':  'Country',
+        'field.registrar_url':  'Registrar site',
+        'field.registrar_id':   'Registrar IANA ID',
+        'field.registrant':     'Registrant',
+        'field.registrant_phone': 'Registrant phone',
+        'field.address':        'Address',
+        'field.dnssec':         'DNSSEC',
+        'field.abuse_email':    'Abuse email',
+        'field.abuse_phone':    'Abuse phone',
+        'field.sources':        'Data source',
+        'field.server_host':    'Web host',
+        'field.servers':        'Servers',
+        'field.cdn':            'CDN / platform',
+        'field.dns_provider':   'DNS provider',
+        'field.mail_provider':  'Mail provider',
+        'field.mail_servers':   'Mail servers',
         # MX / Email
         'field.mx_domain':      'Domain',
         'field.priority':       'Priority',
@@ -615,6 +635,19 @@ TRANSLATIONS: dict = {
         'err.no_dns':           'Requires dnspython: pip install dnspython',
         'err.no_whois':         'Requires python-whois: pip install python-whois',
         'err.whois_failed':     'WHOIS lookup failed: {e}',
+        'err.registration_failed': 'Registration lookup failed. WHOIS: {whois}; RDAP: {rdap}',
+        'err.not_registered':   'The registry has no record of {domain}; it is most likely not registered',
+        'whois.no_data':        'the server returned no data (your network may be blocking port 43)',
+        'whois.not_published':  '(not published)',
+        'whois.redacted':       '(hidden by privacy protection)',
+        'whois.proxy':          '{name} (privacy service, not the real owner)',
+        'whois.self_hosted':    'Self-hosted ({domain})',
+        'whois.no_mail':        'No mail service (no MX records)',
+        'whois.private_ip':     'Private / reserved address',
+        'whois.cdn_note':       '{name} (the servers listed are its nodes; the origin server is hidden)',
+        'whois.dnssec_on':      'Enabled',
+        'whois.dnssec_off':     'Not enabled',
+        'whois.section_infra':  'Servers & providers',
         'err.dns_failed':       'DNS lookup failed: {e}',
         'err.nxdomain':         'Domain does not exist: {domain}',
         'err.no_mx':            '{domain} has no MX records',
@@ -777,6 +810,8 @@ TRANSLATIONS: dict = {
         'source.bad_response':       'unreadable response',
         'source.not_installed':      'not installed',
         'source.lookup_failed':      'lookup failed',
+        'source.rdap_unsupported': 'not offered for this TLD',
+        'source.not_found':     'no record',
         'source.failed':             'Sources that could not be queried: {items}',
         'subdomain.bruteforce_done':  '[{name:>13}] {n:>4} candidates ({new} new)',
         'err.subdomain_need_domain':  'subdomain: a domain or --batch FILE is required',
@@ -895,6 +930,21 @@ TRANSLATIONS: dict = {
         'field.emails':         '邮箱',
         'field.whois_org':      '注册组织',
         'field.whois_country':  '国家',
+        'field.registrar_url':  '注册商网址',
+        'field.registrar_id':   '注册商编号',
+        'field.registrant':     '负责人',
+        'field.registrant_phone': '注册人电话',
+        'field.address':        '地址',
+        'field.dnssec':         'DNSSEC',
+        'field.abuse_email':    '投诉邮箱',
+        'field.abuse_phone':    '投诉电话',
+        'field.sources':        '数据来源',
+        'field.server_host':    '网站主机',
+        'field.servers':        '服务器',
+        'field.cdn':            'CDN / 平台',
+        'field.dns_provider':   'DNS 供应商',
+        'field.mail_provider':  '邮件供应商',
+        'field.mail_servers':   '邮件服务器',
         'field.mx_domain':      '域名',
         'field.priority':       '优先级',
         'field.email':          '邮箱',
@@ -995,6 +1045,19 @@ TRANSLATIONS: dict = {
         'err.no_dns':           '需要安装 dnspython：pip install dnspython',
         'err.no_whois':         '需要安装 python-whois：pip install python-whois',
         'err.whois_failed':     'WHOIS 查询失败：{e}',
+        'err.registration_failed': '注册信息查询失败。WHOIS：{whois}；RDAP：{rdap}',
+        'err.not_registered':   '注册局没有 {domain} 的记录，很可能还没有人注册',
+        'whois.no_data':        '服务器没有返回数据（可能是你的网络拦截了 43 端口）',
+        'whois.not_published':  '(未公开)',
+        'whois.redacted':       '(已隐藏：隐私保护)',
+        'whois.proxy':          '{name}（隐私代理，不是真正的所有人）',
+        'whois.self_hosted':    '自建（{domain}）',
+        'whois.no_mail':        '未开通邮箱（没有 MX 记录）',
+        'whois.private_ip':     '内网 / 保留地址',
+        'whois.cdn_note':       '{name}（上面的服务器是它的节点，真实源站被隐藏）',
+        'whois.dnssec_on':      '已启用',
+        'whois.dnssec_off':     '未启用',
+        'whois.section_infra':  '服务器与供应商',
         'err.dns_failed':       'DNS 查询失败：{e}',
         'err.nxdomain':         '域名不存在：{domain}',
         'err.no_mx':            '{domain} 没有 MX 记录',
@@ -1156,6 +1219,8 @@ TRANSLATIONS: dict = {
         'source.bad_response':       '返回内容无法解析',
         'source.not_installed':      '未安装',
         'source.lookup_failed':      '查询失败',
+        'source.rdap_unsupported': '该后缀不提供',
+        'source.not_found':     '没有记录',
         'source.failed':             '没查成的数据源:{items}',
         'subdomain.bruteforce_done':  '[{name:>13}] {n:>4} 个候选(新增 {new} 个)',
         'err.subdomain_need_domain':  'subdomain:需要提供域名或 --batch 文件',
@@ -1524,6 +1589,8 @@ def track_ip(ip: str) -> dict:
     try:
         data = resp.json()
     except ValueError:
+        return {'_error': t('err.non_json')}
+    if not isinstance(data, dict):
         return {'_error': t('err.non_json')}
     if data.get('success') is False:
         return {'_error': data.get('message', t('err.unknown_api'))}
@@ -2742,34 +2809,558 @@ def recursive_track_username(username: str, *, max_depth: int = 2,
 
 
 # ====================================================================
-# 核心查询：WHOIS / MX / 邮箱
+# 核心查询：WHOIS / RDAP / MX / 邮箱
 # ====================================================================
-def whois_lookup(domain: str) -> dict:
+# 注册信息有两个来源:
+#   RDAP  —— WHOIS 的官方继任者,走 HTTPS、返回 JSON,43 端口被防火墙 / 代理拦掉时也能用;
+#            但 .cn / .de / .io 等不少国别后缀还没有提供。先查它
+#   WHOIS —— 43 端口的纯文本协议,后缀覆盖更全。RDAP 没查到或缺关键字段时才查,用来补缺
+#            (被拦掉的 43 端口要等 5 秒以上才会放弃,不值得每次都查)
+RDAP_BOOTSTRAP_URL = 'https://data.iana.org/rdap/dns.json'     # IANA 维护的「后缀 → RDAP 服务器」对照表
+RDAP_FALLBACK_SERVER = 'https://rdap.org/'                     # 拿不到对照表时的公共跳转服务(限流很紧)
+RDAP_CACHE_FILE = os.path.join(CONFIG_DIR, '.rdap_servers.json')
+RDAP_CACHE_TTL = 7 * 24 * 3600
+RDAP_TIMEOUT = 10.0
+WHOIS_MAX_SERVER_IPS = 6                                       # 一个域名最多查几个 IP 的归属
+
+_RDAP_SERVERS: Optional[dict[str, str]] = None                 # 进程内缓存
+_RDAP_LOCK = threading.Lock()
+
+# 注册信息里「隐藏了」的两种写法:占位文字(不是真实值),和隐私代理公司(值是真的,但不是所有人)
+_REDACTED_RE = re.compile(
+    r'redacted|not disclosed|data protected|statutory masking|gdpr mask|non-public|hidden upon'
+    r'|not available from registry|^(?:withheld|private|none|n/?a|[-.*\s]+)$', re.I)
+_PRIVACY_PROXY_RE = re.compile(
+    r'domains by proxy|withheld for privacy|whois ?guard|contact privacy|whois ?privacy|privacy ?protect'
+    r'|privacyguardian|perfect privacy|domain privacy|identity protect|registration private'
+    r'|domain protection services|privacydotlink|proxy protection|whois ?proxy', re.I)
+
+# 供应商识别:(主机名正则, 英文名, 中文名 / None=同英文)。主机名匹配前会在开头补一个点
+_DNS_PROVIDERS: tuple[tuple[str, str, Optional[str]], ...] = (
+    (r'\.cloudflare\.com$', 'Cloudflare', None),
+    (r'\.awsdns-', 'Amazon Route 53', None),
+    (r'\.azure-dns\.', 'Azure DNS', None),
+    (r'\.googledomains\.com$', 'Google Cloud DNS', None),
+    (r'\.nsone\.net$', 'NS1 (IBM)', None),
+    (r'\.domaincontrol\.com$', 'GoDaddy', None),
+    (r'\.registrar-servers\.com$', 'Namecheap', None),
+    (r'\.dnspod\.(?:net|com)$|\.dnsv\d\.com$', 'DNSPod (Tencent Cloud)', '腾讯云 DNSPod'),
+    (r'\.hichina\.com$|\.alidns\.com$', 'Alibaba Cloud DNS', '阿里云 DNS'),
+    (r'\.hwclouds-dns\.', 'Huawei Cloud DNS', '华为云 DNS'),
+    (r'\.bdydns\.', 'Baidu Cloud DNS', '百度智能云 DNS'),
+    (r'\.volcengine-dns\.|\.volces-dns\.', 'Volcengine DNS', '火山引擎 DNS'),
+    (r'\.xincache\.com$|\.xinnet\.cn$', 'Xinnet', '新网'),
+    (r'\.myhostadmin\.net$', 'West.cn', '西部数码'),
+    (r'\.cndns\.com$', 'CNDNS', '美橙互联'),
+    (r'\.ename\.(?:net|com|cn)$', 'eName', '易名'),
+    (r'\.gandi\.net$', 'Gandi', None),
+    (r'\.akam\.net$', 'Akamai Edge DNS', None),
+    (r'\.ultradns\.', 'UltraDNS', None),
+    (r'\.dynect\.net$', 'Oracle Dyn', None),
+    (r'\.dnsimple(?:-edge)?\.', 'DNSimple', None),
+    (r'\.digitalocean\.com$', 'DigitalOcean', None),
+    (r'\.linode\.com$', 'Linode (Akamai)', None),
+    (r'\.vercel-dns(?:-\d+)?\.com$', 'Vercel', None),
+    (r'\.squarespacedns\.com$', 'Squarespace', None),
+    (r'\.wixdns\.net$', 'Wix', None),
+    (r'\.dns-parking\.com$', 'Hostinger', None),
+    (r'\.hetzner\.(?:com|de)$|\.first-ns\.de$', 'Hetzner', None),
+    (r'\.ui-dns\.', 'IONOS', None),
+    (r'\.ovh\.(?:net|ca)$', 'OVHcloud', None),
+    (r'\.porkbun\.com$', 'Porkbun', None),
+    (r'\.worldnic\.com$', 'Network Solutions', None),
+    (r'\.cscdns\.net$', 'CSC', None),
+    (r'\.he\.net$', 'Hurricane Electric', None),
+    (r'\.cloudns\.net$', 'ClouDNS', None),
+)
+_MAIL_PROVIDERS: tuple[tuple[str, str, Optional[str]], ...] = (
+    (r'\.google(?:mail)?\.com$|\.smtp\.goog$', 'Google Workspace', None),
+    (r'\.outlook\.(?:com|cn)$|\.mx\.microsoft$|\.partner\.outlook\.cn$', 'Microsoft 365', None),
+    (r'\.qq\.com$', 'Tencent Exmail', '腾讯企业邮'),
+    (r'\.mxhichina\.com$|\.aliyun\.com$', 'Alibaba Mail', '阿里企业邮箱'),
+    (r'\.(?:163|126|netease)\.com$|\.qiye163\.', 'NetEase Mail', '网易企业邮箱'),
+    (r'\.feishu\.cn$|\.larksuite\.com$', 'Feishu / Lark Mail', '飞书邮箱'),
+    (r'\.263\.net$', '263 Mail', '263 企业邮箱'),
+    (r'\.icoremail\.net$', 'Coremail', None),
+    (r'\.zoho(?:mail)?\.', 'Zoho Mail', None),
+    (r'\.protonmail\.ch$', 'Proton Mail', None),
+    (r'\.messagingengine\.com$', 'Fastmail', None),
+    (r'\.icloud\.com$', 'iCloud Mail', None),
+    (r'\.yandex\.(?:net|ru|com)$', 'Yandex Mail', None),
+    (r'\.pphosted\.com$|\.ppe-hosted\.com$', 'Proofpoint (mail gateway)', 'Proofpoint（邮件安全网关）'),
+    (r'\.mimecast\.', 'Mimecast (mail gateway)', 'Mimecast（邮件安全网关）'),
+    (r'\.barracudanetworks\.com$', 'Barracuda (mail gateway)', 'Barracuda（邮件安全网关）'),
+    (r'\.messagelabs\.com$', 'Symantec (mail gateway)', 'Symantec（邮件安全网关）'),
+    (r'\.iphmx\.com$', 'Cisco Secure Email (mail gateway)', 'Cisco（邮件安全网关）'),
+    (r'\.trendmicro\.', 'Trend Micro (mail gateway)', '趋势科技（邮件安全网关）'),
+    (r'\.mx\.cloudflare\.net$', 'Cloudflare Email Routing', None),
+    (r'\.secureserver\.net$', 'GoDaddy', None),
+    (r'\.privateemail\.com$|\.registrar-servers\.com$', 'Namecheap', None),
+    (r'\.titan\.email$', 'Titan', None),
+    (r'\.emailsrvr\.com$', 'Rackspace Email', None),
+    (r'\.amazonaws\.com$|\.awsapps\.com$', 'Amazon SES / WorkMail', None),
+    (r'\.mailgun\.org$', 'Mailgun', None),
+    (r'\.sendgrid\.net$', 'SendGrid', None),
+    (r'\.improvmx\.com$', 'ImprovMX', None),
+    (r'\.migadu\.com$', 'Migadu', None),
+    (r'\.gandi\.net$', 'Gandi', None),
+    (r'\.ovh\.(?:net|ca)$', 'OVHcloud', None),
+    (r'\.kundenserver\.de$|\.ionos\.', 'IONOS', None),
+    (r'\.hostinger\.', 'Hostinger', None),
+)
+# 网站前面挂的 CDN / 托管平台(按 CNAME 认)。命中说明查到的 IP 是平台节点,不是网站自己的服务器
+_CDN_PROVIDERS: tuple[tuple[str, str, Optional[str]], ...] = (
+    (r'\.cloudfront\.net$', 'Amazon CloudFront', None),
+    (r'\.cdn\.cloudflare\.net$', 'Cloudflare', None),
+    (r'\.fastly(?:lb)?\.net$', 'Fastly', None),
+    (r'\.akamai(?:edge|zed)?\.net$|\.edgekey\.net$|\.edgesuite\.net$', 'Akamai', None),
+    (r'\.azureedge\.net$|\.azurefd\.net$', 'Azure Front Door', None),
+    (r'\.(?:ali)?kunlun[a-z]*\.com$|\.alicdn\.com$|\.tbcache\.com$', 'Alibaba Cloud CDN', '阿里云 CDN'),
+    (r'\.dnsv1\.com(?:\.cn)?$|\.cdntip\.com$|\.tdnsv\d+\.com$', 'Tencent Cloud CDN', '腾讯云 CDN'),
+    (r'\.wscdns\.com$|\.wsdvs\.com$|\.lxdns\.com$|\.wsglb0\.com$', 'Wangsu CDN', '网宿 CDN'),
+    (r'\.bsgslb\.(?:cn|com)$|\.trpcdn\.net$', 'Baishan CDN', '白山云 CDN'),
+    (r'\.cdnhwc\d*\.(?:com|cn)$', 'Huawei Cloud CDN', '华为云 CDN'),
+    (r'\.jiasule\.', 'Jiasule', '加速乐'),
+    (r'\.yunjiasu-cdn\.net$', 'Baidu Cloud CDN', '百度云加速'),
+    (r'\.qiniudns\.com$|\.qiniucdn\.com$', 'Qiniu CDN', '七牛云 CDN'),
+    (r'\.volcgslb\.com$|\.bytedns\d*\.(?:net|com)$', 'Volcengine CDN', '火山引擎 CDN'),
+    (r'\.incapdns\.net$', 'Imperva', None),
+    (r'\.sucuri\.net$', 'Sucuri', None),
+    (r'\.b-cdn\.net$', 'Bunny CDN', None),
+    (r'\.cdn77\.(?:org|net)$', 'CDN77', None),
+    (r'\.vercel-dns(?:-\d+)?\.com$|\.vercel\.app$', 'Vercel', None),
+    (r'\.netlify\.(?:app|com)$', 'Netlify', None),
+    (r'\.github\.io$', 'GitHub Pages', None),
+)
+# 没有 CNAME 可看时按 IP 所属的自治系统认(这些网络只做 CDN,不出租普通服务器)
+_CDN_ASNS = {13335: 'Cloudflare', 209242: 'Cloudflare', 54113: 'Fastly', 20940: 'Akamai', 16625: 'Akamai',
+             19551: 'Imperva', 30148: 'Sucuri', 200325: 'Bunny CDN'}
+
+
+def _registrable_domain(host: str) -> str:
+    """取可注册的主域名(www.bbc.co.uk → bbc.co.uk)。注册局只认主域名,拿子域名去查会得到「没有记录」。"""
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
     if not HAS_WHOIS:
-        return {'_error': t('err.no_whois')}
-    normalized = _normalize_domain(domain)
-    if normalized is None:
-        return {'_error': t('err.invalid_domain', domain=(domain or '').strip()[:80])}
-    domain = normalized
+        return host
+    try:
+        base = whois.extract_domain(host)
+    except Exception:
+        base = ''
+    # 中文等国际化后缀在 python-whois 的表里是原文、这里是 punycode,对不上时它只返回后缀本身
+    return base if '.' in base else '.'.join(host.split('.')[-2:])
+
+
+def _rdap_servers() -> dict[str, str]:
+    """「后缀 → RDAP 服务器」对照表:进程内缓存 → 本地缓存(7 天) → IANA。
+    下载失败时用过期的本地缓存;都没有则返回空 dict(下次查询会再试)。"""
+    global _RDAP_SERVERS
+    with _RDAP_LOCK:            # 批量查询时只下载一次
+        if _RDAP_SERVERS is not None:
+            return _RDAP_SERVERS
+        cached: dict[str, str] = {}
+        age = float('inf')
+        try:
+            with open(RDAP_CACHE_FILE, encoding='utf-8') as f:
+                stored = json.load(f)
+            cached = {k: v for k, v in stored['servers'].items()
+                      if isinstance(v, str) and v.startswith('https://') and v.endswith('/')}
+            age = time.time() - float(stored['fetched_at'])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        if not cached or not 0 <= age < RDAP_CACHE_TTL:
+            fresh = _fetch_rdap_servers()
+            if fresh:
+                _write_json_atomic(RDAP_CACHE_FILE, {'fetched_at': time.time(), 'servers': fresh})
+            cached = fresh or cached
+        if cached:
+            _RDAP_SERVERS = cached
+        return cached
+
+
+def _fetch_rdap_servers() -> dict[str, str]:
+    data, _ = _rdap_get(RDAP_BOOTSTRAP_URL)
+    servers: dict[str, str] = {}
+    try:
+        for suffixes, urls in (data or {}).get('services') or []:
+            url = next((u for u in urls if isinstance(u, str) and u.startswith('https://')), None)
+            if url:
+                servers.update({str(s).lower(): url.rstrip('/') + '/' for s in suffixes})
+    except (TypeError, ValueError):
+        return {}
+    return servers
+
+
+def _rdap_get(url: str) -> tuple[Optional[dict], Optional[str]]:
+    """取一个 JSON 对象,返回 (数据, 失败原因代码)。"""
+    resp = safe_get(url, timeout=RDAP_TIMEOUT, connect_timeout=5.0,
+                    headers={'Accept': 'application/rdap+json, application/json'})
+    if resp is None:
+        return None, 'network'
+    if resp.status_code != 200:
+        return None, {404: 'not_found', 429: 'rate_limited'}.get(resp.status_code, f'http_{resp.status_code}')
+    try:
+        data = resp.json()
+    except (ValueError, requests.exceptions.RequestException):
+        return None, 'bad_response'
+    return (data, None) if isinstance(data, dict) else (None, 'bad_response')
+
+
+def _dict_items(value: Any) -> list[dict]:
+    """外部 JSON 里「应该是对象数组」的字段 → 只留对象。"""
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _rdap_entities(node: dict) -> list[dict]:
+    """响应里的全部联系人,包括嵌套的(投诉联系人挂在注册商下面)。"""
+    found: list[dict] = []
+    queue = [node]
+    while queue and len(found) < 50:
+        children = _dict_items(queue.pop(0).get('entities'))
+        found += children
+        queue += children
+    return found
+
+
+def _rdap_contact(entity: dict) -> dict:
+    """联系人的 jCard([[名称, 参数, 类型, 值], …])→ {name, org, email, phone, address, country, url, redacted}。"""
+    out: dict = {'redacted': False}
+
+    def _take(key: str, value: Any) -> None:
+        if isinstance(value, list):
+            value = ', '.join(str(x) for x in value if x)
+        text = ' '.join(str(value or '').split())
+        if not text:
+            return
+        if _REDACTED_RE.search(text):
+            out['redacted'] = True
+        else:
+            out.setdefault(key, text)
+
+    card = entity.get('vcardArray')
+    props = card[1] if isinstance(card, list) and len(card) > 1 and isinstance(card[1], list) else []
+    for prop in props:
+        if not isinstance(prop, list) or len(prop) < 4:
+            continue
+        name, params, value = str(prop[0]).lower(), prop[1] if isinstance(prop[1], dict) else {}, prop[3]
+        if name == 'fn':
+            _take('name', value)
+        elif name in ('org', 'url', 'kind'):
+            _take(name, value)
+        elif name == 'email' and ('@' in str(value) or _REDACTED_RE.search(str(value))):   # 有的填的是联系表单网址
+            _take('email', value)
+        elif name == 'tel' and 'fax' not in str(params.get('type', '')).lower():
+            _take('phone', str(value).removeprefix('tel:'))
+        elif name == 'adr':
+            parts = value if isinstance(value, list) else []
+            flat = [', '.join(str(x) for x in p if x) if isinstance(p, list) else str(p or '') for p in parts]
+            shown = [p for p in flat[:6] if p.strip()]
+            out['redacted'] = out['redacted'] or any(_REDACTED_RE.search(p) for p in shown)
+            _take('address', ', '.join(p for p in shown if not _REDACTED_RE.search(p)) or params.get('label'))
+            _take('country', params.get('cc') or (flat[6] if len(flat) > 6 else ''))
+    return out
+
+
+def _rdap_date(value: Any) -> Optional[str]:
+    """'1995-03-27T05:00:00.545Z' → '1995-03-27 05:00:00'(UTC,与 WHOIS 的日期写法一致)。"""
+    m = re.match(r'(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d:\d\d)(?:\.\d+)?(?:([+-])(\d\d):?(\d\d))?)?', str(value or ''))
+    if not m:
+        return None
+    day, clock, sign, hours, minutes = m.groups()
+    if not clock:
+        return day
+    try:
+        when = datetime.datetime.strptime(f'{day} {clock}', '%Y-%m-%d %H:%M:%S')
+        if sign:
+            offset = datetime.timedelta(hours=int(hours), minutes=int(minutes))
+            when = when - offset if sign == '+' else when + offset
+    except (ValueError, OverflowError):
+        return None
+    return str(when)
+
+
+def _epp_status(value: str) -> str:
+    """RDAP 的 'client transfer prohibited' → 大家熟悉的 WHOIS 写法 'clientTransferProhibited'。"""
+    words = value.split()
+    if words == ['active']:
+        return 'ok'
+    return words[0] + ''.join(w.capitalize() for w in words[1:]) if words else ''
+
+
+def _privacy_kind(contact: dict) -> Optional[str]:
+    """'proxy' 登记的是隐私代理公司 · 'redacted' 被注册局 / 注册商隐藏 · None 没有隐藏的迹象。"""
+    if any(_PRIVACY_PROXY_RE.search(contact.get(k) or '') for k in ('name', 'org')):
+        return 'proxy'
+    if contact.get('redacted') and not (contact.get('name') or contact.get('org')):
+        return 'redacted'
+    return None
+
+
+def _parse_rdap(data: dict) -> dict:
+    """RDAP 域名对象 → 与 whois_lookup 同名的字段(没有的字段不出现)。"""
+    by_role: dict[str, dict] = {}
+    emails: list[str] = []
+    for entity in _rdap_entities(data):
+        contact = _rdap_contact(entity)
+        contact['entity'] = entity
+        roles = [str(r).lower() for r in entity.get('roles') or []] if isinstance(entity.get('roles'), list) else []
+        for role in roles:
+            by_role.setdefault(role, contact)
+        if contact.get('email') and {'registrant', 'administrative', 'technical', 'billing'} & set(roles):
+            emails.append(contact['email'])
+    registrar, registrant = by_role.get('registrar', {}), by_role.get('registrant', {})
+    abuse = by_role.get('abuse', {})
+    events = {str(e.get('eventAction')).lower(): _rdap_date(e.get('eventDate')) for e in _dict_items(data.get('events'))}
+    secure = data.get('secureDNS')
+    signed = secure.get('delegationSigned') if isinstance(secure, dict) else None
+    name, org = registrant.get('name'), registrant.get('org')
+    if registrant.get('kind') == 'org' or name == org:        # 登记人本身就是公司
+        name, org = None, org or name
+    info = {
+        'domain':           str(data.get('ldhName') or '').lower().rstrip('.'),
+        'registrar':        registrar.get('org') or registrar.get('name'),
+        'registrar_id':     next((str(p['identifier']) for p in _dict_items((registrar.get('entity') or {}).get('publicIds'))
+                                  if 'iana' in str(p.get('type')).lower() and p.get('identifier')), None),
+        'registrar_url':    registrar.get('url'),
+        'registrant':       name,
+        'org':              org,
+        'country':          registrant.get('country'),
+        'address':          registrant.get('address'),
+        'registrant_phone': registrant.get('phone'),
+        'registrant_privacy': _privacy_kind(registrant),
+        'creation_date':    events.get('registration'),
+        'expiration_date':  events.get('expiration'),
+        'updated_date':     events.get('last changed'),
+        'name_servers':     [str(n['ldhName']).lower().rstrip('.') for n in _dict_items(data.get('nameservers'))
+                             if n.get('ldhName')],
+        'status':           [_epp_status(s) for s in data.get('status') or [] if isinstance(s, str)]
+                            if isinstance(data.get('status'), list) else [],
+        'dnssec':           signed if isinstance(signed, bool) else None,
+        'emails':           list(dict.fromkeys(emails)),
+        'abuse_email':      abuse.get('email'),
+        'abuse_phone':      abuse.get('phone'),
+    }
+    return {k: v for k, v in info.items() if v not in (None, '', [])}
+
+
+def _rdap_registrar_url(data: dict) -> Optional[str]:
+    """注册局响应里指向注册商 RDAP 的链接。.com / .net 的注册局不存负责人信息,要到注册商那里取。
+    只认 https 加普通域名 —— 这是外部返回的地址,不能被它带去访问内网。"""
+    for link in _dict_items(data.get('links')):
+        href = link.get('href')
+        if link.get('rel') != 'related' or not isinstance(href, str):
+            continue
+        try:
+            parts = urllib.parse.urlsplit(href)
+            host = parts.hostname or ''
+        except ValueError:
+            continue
+        if parts.scheme == 'https' and re.search(r'\.[a-z][a-z0-9-]+$', host) \
+                and not host.endswith(('.local', '.internal', '.localhost')):
+            return href
+    return None
+
+
+def _rdap_query(domain: str) -> tuple[Optional[dict], Optional[str]]:
+    """查 RDAP,返回 (字段, 失败原因代码)。"""
+    servers = _rdap_servers()
+    labels = domain.split('.')
+    server: Optional[str] = RDAP_FALLBACK_SERVER
+    if servers:
+        server = next((servers[s] for i in range(1, len(labels)) if (s := '.'.join(labels[i:])) in servers), None)
+    if server is None:
+        return None, 'rdap_unsupported'
+    data, reason = _rdap_get(f'{server}domain/{domain}')
+    if reason == 'not_found' and len(labels) > 2:
+        # 公共后缀表里有些「后缀」其实是某家公司的域名(foo.blogspot.com),注册局只认上一级
+        data, reason = _rdap_get(f"{server}domain/{'.'.join(labels[1:])}")
+    if data is None:
+        # 公共跳转服务的 404 也可能是「不认识这个后缀」,不能当成域名没注册
+        return None, 'rdap_unsupported' if reason == 'not_found' and not servers else reason
+    info = _parse_rdap(data)
+    if not (info.get('registrant') or info.get('org')):
+        url = _rdap_registrar_url(data)
+        more = _rdap_get(url)[0] if url else None
+        if more:
+            info = {**_parse_rdap(more), **info}      # 注册局的为准,注册商的只用来补缺
+    return info, None
+
+
+def _whois_query(domain: str) -> tuple[Optional[dict], Optional[str]]:
+    """查 WHOIS(43 端口),返回 (字段, 失败说明)。"""
+    if not HAS_WHOIS:
+        return None, t('err.no_whois')
     try:
         w = whois.whois(domain)
     except Exception as e:
-        return {'_error': t('err.whois_failed', e=e)}
+        if type(e).__name__ == 'WhoisDomainNotFoundError':
+            return None, 'not_found'
+        message = ' '.join(str(e).split())[:200] or type(e).__name__
+        return None, t('whois.no_data') if 'returned no output' in message else message
     # python-whois 在某些 TLD（如未支持的 TLD）会返回 None 而非抛异常
     if w is None:
-        return {'_error': t('err.whois_failed', e='no data')}
-    return {
-        'domain':          w.domain_name,
-        'registrar':       w.registrar,
-        'creation_date':   _whois_date(w.creation_date),
-        'expiration_date': _whois_date(w.expiration_date),
-        'updated_date':    _whois_date(w.updated_date),
-        'name_servers':    w.name_servers,
-        'status':          w.status,
-        'emails':          w.emails,
-        'org':             w.org,
-        'country':         w.country,
+        return None, t('whois.no_data')
+
+    def _get(key: str) -> Any:
+        return getattr(w, key, None)
+
+    contact: dict = {'redacted': False}
+    for key in ('name', 'org', 'address', 'country'):
+        value = _get(key)
+        text = ' '.join(', '.join(str(x) for x in value).split() if isinstance(value, list) else str(value or '').split())
+        if text and _REDACTED_RE.search(text):
+            contact['redacted'] = True
+        elif text:
+            contact[key] = text
+    name, org = contact.get('name'), contact.get('org')
+    dnssec = str(_get('dnssec') or '').lower()
+    info = {
+        'domain':          _get('domain_name'),
+        'registrar':       _get('registrar'),
+        'registrar_url':   _get('registrar_url') if isinstance(_get('registrar_url'), str) else None,
+        'registrant':      name if name != org else None,
+        'org':             org,
+        'country':         contact.get('country'),
+        'address':         contact.get('address'),
+        'registrant_privacy': _privacy_kind(contact),
+        'creation_date':   _whois_date(_get('creation_date')),
+        'expiration_date': _whois_date(_get('expiration_date')),
+        'updated_date':    _whois_date(_get('updated_date')),
+        'name_servers':    _get('name_servers'),
+        'status':          _get('status'),
+        'dnssec':          False if dnssec.startswith(('unsigned', 'no', 'inactive')) else True if dnssec else None,
+        'emails':          _get('emails'),
     }
+    info = {k: v for k, v in info.items() if v not in (None, '', [])}
+    if not info.keys() - {'domain', 'dnssec', 'registrant_privacy'}:
+        return None, t('whois.no_data')
+    return info, None
+
+
+def _registration_lookup(domain: str) -> dict:
+    """查注册信息。失败时返回 {'_error': 说明};确定没注册时另带 'not_registered': True。"""
+    rdap, rdap_error = _rdap_query(domain)
+    who, whois_error = None, None
+    if not (rdap and rdap.get('registrar') and rdap.get('creation_date')):
+        who, whois_error = _whois_query(domain)
+    if rdap or who:
+        return _merge_registration(rdap, who)
+    if 'not_found' in (rdap_error, whois_error):
+        return {'_error': t('err.not_registered', domain=domain), 'not_registered': True}
+    return {'_error': t('err.registration_failed', whois=whois_error, rdap=_source_error_text(rdap_error))}
+
+
+def _merge_registration(rdap: Optional[dict], who: Optional[dict]) -> dict:
+    """合并两路结果:每个字段以 RDAP 为准(格式规整),缺的用 WHOIS 补。"""
+    merged: dict = {key: None for key, _, optional in _WHOIS_FIELDS if not optional}
+    merged.update({**(who or {}), **(rdap or {})})
+    if rdap and who and who.get('emails'):
+        extra = who['emails'] if isinstance(who['emails'], list) else [who['emails']]
+        merged['emails'] = list(dict.fromkeys(
+            str(e).lower() for e in [*rdap.get('emails', []), *extra] if str(e).lower() != rdap.get('abuse_email', '').lower())) or None
+    if merged.get('registrant_privacy') == 'redacted' and (merged.get('registrant') or merged.get('org')):
+        del merged['registrant_privacy']              # 一边隐藏、另一边有,就不算隐藏
+    merged['sources'] = [name for name, part in (('RDAP', rdap), ('WHOIS', who)) if part]
+    return merged
+
+
+def _provider_name(host: str, rules: tuple) -> Optional[str]:
+    for pattern, en, zh in rules:
+        if re.search(pattern, '.' + host.lower().rstrip('.')):
+            return zh if zh and get_lang() == 'zh' else en
+    return None
+
+
+def _provider_of_hosts(hosts: list[str], base: str, rules: tuple) -> Optional[str]:
+    """一组 NS / MX 主机名 → 供应商名。主机就在自己域名下 = 自建;认不出来的显示对方的主域名。"""
+    names: list[str] = []
+    for host in hosts:
+        owner = _registrable_domain(host.lower())
+        name = (t('whois.self_hosted', domain=base) if owner == base else _provider_name(host, rules) or owner)
+        if name not in names:
+            names.append(name)
+    return ' + '.join(names[:4]) or None
+
+
+def _resolve_name_servers(domain: str) -> list[str]:
+    try:
+        return sorted(str(r.target).lower().rstrip('.') for r in dns.resolver.resolve(domain, 'NS'))
+    except Exception:
+        return []
+
+
+def _server_info(ip: str) -> dict:
+    """一个 IP 属于哪家服务商、在哪个国家。查不到时只有 ip。"""
+    out: dict = {'ip': ip, 'provider': None, 'asn': None, 'country_code': None, 'country': None, 'city': None}
+    try:
+        if not ipaddress.ip_address(ip).is_global:
+            return {**out, 'provider': t('whois.private_ip')}
+    except ValueError:
+        return out
+    data = track_ip(ip)
+    if '_error' in data:
+        return out
+    conn = data.get('connection')
+    if isinstance(conn, dict):
+        out['provider'] = conn.get('org') or conn.get('isp')
+        out['asn'] = conn.get('asn')
+    out.update({k: data.get(k) for k in ('country_code', 'country', 'city')})
+    return out
+
+
+def _domain_infrastructure(host: str, base: str) -> dict:
+    """网站服务器、DNS、邮箱各由哪家提供。只看公开的 DNS 记录和 IP 归属,注册信息查不到时也能给出。"""
+    if not HAS_DNS:
+        return {}
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        web_fut = ex.submit(_resolve_one_subdomain, host)
+        ns_fut = ex.submit(_resolve_name_servers, base)
+        mx_fut = ex.submit(mx_lookup, base)
+        web, name_servers, mx = web_fut.result(), ns_fut.result(), mx_fut.result()
+    if not (web['a'] or web['aaaa']) and host == base:        # 有些网站只开了 www
+        web = _resolve_one_subdomain(f'www.{base}')
+    ips = (web['a'] or web['aaaa'])[:WHOIS_MAX_SERVER_IPS]
+    servers: list[dict] = []
+    if ips:
+        with ThreadPoolExecutor(max_workers=len(ips)) as ex:
+            servers = list(ex.map(_server_info, ips))
+    cdn = next((name for hop in (web.get('cname') or '').split(' → ')
+                if hop and (name := _provider_name(hop, _CDN_PROVIDERS))), None)
+    cdn = cdn or next((_CDN_ASNS[s['asn']] for s in servers if s['asn'] in _CDN_ASNS), None)
+    exchanges = [r['exchange'] for r in mx.get('records') or [] if r['exchange']]
+    no_mail = mx.get('_error_kind') == MX_ERR_NO_MX or (not exchanges and 'records' in mx)
+    infra = {
+        'server_host':   web['host'] if ips and web['host'] != base else None,
+        'servers':       servers,
+        'cdn':           cdn,
+        'dns_provider':  _provider_of_hosts(name_servers, base, _DNS_PROVIDERS),
+        'mail_provider': t('whois.no_mail') if no_mail else _provider_of_hosts(exchanges, base, _MAIL_PROVIDERS),
+        'mail_servers':  exchanges,
+        'name_servers':  name_servers,
+    }
+    return {k: v for k, v in infra.items() if v}
+
+
+def whois_lookup(domain: str, *, providers: bool = True) -> dict:
+    """域名的注册信息(RDAP / WHOIS),加上服务器 / DNS / 邮件供应商(providers=False 时跳过)。
+
+    注册信息查不到时返回 `_error`,但查到的供应商信息仍然一起返回。"""
+    normalized = _normalize_domain(domain)
+    if normalized is None:
+        return {'_error': t('err.invalid_domain', domain=(domain or '').strip()[:80])}
+    domain, base = normalized, _registrable_domain(normalized)
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        registration_fut = ex.submit(_registration_lookup, base)
+        infra = _domain_infrastructure(domain, base) if providers else {}
+        result = registration_fut.result()
+    if result.pop('not_registered', False) and 'name_servers' not in infra:
+        return result               # 没注册的域名谈不上「没开通邮箱」;有 NS 则说明注册局的答复不可信
+    if result.get('name_servers'):
+        infra.pop('name_servers', None)
+    return {**result, **infra}
 
 
 def _whois_date(value):
@@ -2983,7 +3574,8 @@ def _run_source(fn, domain: str) -> tuple[set[str], Optional[str]]:
 def _source_error_text(reason: Any) -> str:
     """失败原因代码 → 当前语言的说明。旧版报告存的 True / 异常类名归为笼统的「错误」。"""
     if isinstance(reason, str):
-        if reason in ('network', 'rate_limited', 'blocked', 'bad_response', 'not_installed', 'lookup_failed'):
+        if reason in ('network', 'rate_limited', 'blocked', 'bad_response', 'not_installed', 'lookup_failed',
+                      'rdap_unsupported', 'not_found'):
             return t(f'source.{reason}')
         if re.fullmatch(r'http_\d{3}', reason):
             return f'HTTP {reason[5:]}'
@@ -4124,10 +4716,8 @@ def _emails_from_crtsh(domain: str) -> set[str]:
 
 
 def _emails_from_whois(domain: str) -> set[str]:
-    """从 WHOIS 注册联系人 emails 字段提取。复用现有 whois_lookup,容错 None 值。"""
-    if not HAS_WHOIS:
-        return set()
-    result = whois_lookup(domain)
+    """从注册信息(RDAP / WHOIS)的联系人邮箱提取。复用 whois_lookup,容错 None 值。"""
+    result = whois_lookup(domain, providers=False)
     if not isinstance(result, dict) or '_error' in result:
         return _source_fail('lookup_failed')
     found: set[str] = set()
@@ -5541,32 +6131,108 @@ def print_username_results(results: dict, show_all: bool = False) -> None:
         print()
 
 
-# WHOIS 结果的展示顺序和标签(终端与各种报告共用)
+# WHOIS 结果的展示顺序和标签(终端与各种报告共用)。第三项为 True 的字段查到了才显示,其余没有也留一行「(无)」
 _WHOIS_FIELDS = (
-    ('domain',          'field.whois_domain'),
-    ('registrar',       'field.registrar'),
-    ('creation_date',   'field.creation_date'),
-    ('expiration_date', 'field.expiration_date'),
-    ('updated_date',    'field.updated_date'),
-    ('name_servers',    'field.name_servers'),
-    ('status',          'field.status'),
-    ('emails',          'field.emails'),
-    ('org',             'field.whois_org'),
-    ('country',         'field.whois_country'),
+    ('domain',           'field.whois_domain',     False),
+    ('registrar',        'field.registrar',        False),
+    ('registrar_url',    'field.registrar_url',    True),
+    ('registrar_id',     'field.registrar_id',     True),
+    ('registrant',       'field.registrant',       True),
+    ('org',              'field.whois_org',        False),
+    ('country',          'field.whois_country',    False),
+    ('address',          'field.address',          True),
+    ('registrant_phone', 'field.registrant_phone', True),
+    ('emails',           'field.emails',           False),
+    ('creation_date',    'field.creation_date',    False),
+    ('expiration_date',  'field.expiration_date',  False),
+    ('updated_date',     'field.updated_date',     False),
+    ('status',           'field.status',           False),
+    ('dnssec',           'field.dnssec',           True),
+    ('abuse_email',      'field.abuse_email',      True),
+    ('abuse_phone',      'field.abuse_phone',      True),
+    ('sources',          'field.sources',          True),
+    ('name_servers',     'field.name_servers',     False),
+    ('dns_provider',     'field.dns_provider',     True),
+    ('mail_provider',    'field.mail_provider',    True),
+    ('mail_servers',     'field.mail_servers',     True),
+    ('server_host',      'field.server_host',      True),
+    ('servers',          'field.servers',          True),
+    ('cdn',              'field.cdn',              True),
 )
+_WHOIS_INFRA_KEYS = ('name_servers', 'dns_provider', 'mail_provider', 'mail_servers', 'server_host', 'servers', 'cdn')
+# 综合调查的终端摘要只列这几项(完整内容在报告里)
+_WHOIS_SUMMARY_KEYS = ('registrar', 'registrant', 'org', 'creation_date', 'expiration_date', 'emails',
+                       'name_servers', 'dns_provider', 'mail_provider', 'servers', 'cdn')
+
+
+def _server_lines(servers: list) -> list[str]:
+    """服务器列表 → 每个服务商一行:'Fastly, Inc. (AS54113) · 美国 — 151.101.0.223, 151.101.64.223'。"""
+    groups: dict[str, list[str]] = {}
+    for s in _dict_items(servers):
+        who = f"{s['provider']} (AS{s['asn']})" if s.get('provider') and s.get('asn') else s.get('provider') or ''
+        where = localized_country(s.get('country_code'), s.get('country') or '') if s.get('country') else ''
+        groups.setdefault(' · '.join(x for x in (who, where) if x), []).append(str(s.get('ip')))
+    return [f"{label} — {', '.join(ips)}" if label else ', '.join(ips) for label, ips in groups.items()]
+
+
+def _whois_value(data: dict, key: str) -> Union[str, list[str], None]:
+    """一个字段的展示文字。返回 list 表示要分行显示。"""
+    value = data.get(key)
+    if key == 'registrant' and data.get('registrant_privacy'):
+        if data['registrant_privacy'] == 'redacted':
+            return t('whois.redacted')
+        return t('whois.proxy', name=value or data.get('org') or '')
+    if key == 'registrant' and not value and not data.get('org') and data.get('registrar'):
+        return t('whois.not_published')            # 查到了注册信息、但里面没有所有人:明说,别让人以为漏查
+    if key == 'servers':
+        return _server_lines(value or []) or None
+    if value is None or value == '' or value == []:
+        return None
+    if key == 'dnssec':
+        return t('whois.dnssec_on') if value is True else t('whois.dnssec_off') if value is False else str(value)
+    if key == 'cdn':
+        return t('whois.cdn_note', name=value)
+    if key == 'country' and isinstance(value, str) and re.fullmatch(r'[A-Za-z]{2}', value):
+        return localized_country(value, value.upper())
+    if key == 'sources':
+        return ' + '.join(str(v) for v in value)
+    if isinstance(value, (list, tuple, set)):
+        return ', '.join(str(v) for v in value)
+    return str(value)
+
+
+def _whois_rows(data: dict, keys: Optional[tuple] = None) -> list[tuple[str, Union[str, list[str], None]]]:
+    """按展示顺序给出 (标签, 值)。查到了才显示的字段没有值时不出现。"""
+    rows = []
+    for key, label_key, optional in _WHOIS_FIELDS:
+        if keys is not None and key not in keys:
+            continue
+        value = _whois_value(data, key)
+        if value is not None or not optional:
+            rows.append((t(label_key), value))
+    return rows
+
+
+def _print_whois_rows(rows: list) -> None:
+    for label, value in rows:
+        first, *rest = value if isinstance(value, list) else [value]
+        print_field(label, first if first is not None else t('msg.none'), width=18)
+        for line in rest:                       # 多个服务商:后续行与第一行的值对齐
+            print(f"{' ' * 22}{Color.Gr}{line}{Color.Reset}")
 
 
 def print_whois(data: dict) -> None:
     _print_section_header('section.whois')
     print()
+    infra = {k: data[k] for k in _WHOIS_INFRA_KEYS if data.get(k)}
     if '_error' in data:
         print(f" {Color.Re}{data['_error']}{Color.Reset}")
-        return
-    for key, label_key in _WHOIS_FIELDS:
-        value = data.get(key)
-        if isinstance(value, (list, tuple, set)):
-            value = ', '.join(str(v) for v in value)
-        print_field(t(label_key), value if value is not None else t('msg.none'), width=18)
+        if not infra:
+            return
+    else:
+        _print_whois_rows(_whois_rows(data, tuple(k for k, _, _ in _WHOIS_FIELDS if k not in _WHOIS_INFRA_KEYS)))
+    print(f"\n {Color.Cy}{t('whois.section_infra')}{Color.Reset}")
+    _print_whois_rows(_whois_rows(infra, _WHOIS_INFRA_KEYS))
 
 
 def print_mx(data: dict) -> None:
@@ -5800,20 +6466,13 @@ def print_investigate(data: dict) -> None:
     w = tasks.get('whois') or {}
     if isinstance(w, dict) and '_error' in w:
         print(f"   {Color.Re}✗ {w['_error']}{Color.Reset}")
-    elif isinstance(w, dict):
-        registrar = w.get('registrar') or '-'
-        created = w.get('creation_date') or '-'
-        ns = w.get('name_servers')
-        ns_str = ', '.join(ns) if isinstance(ns, list) else (str(ns) if ns else '-')
-        emails = w.get('emails')
-        if isinstance(emails, list):
-            em_str = ', '.join(emails)
-        else:
-            em_str = str(emails) if emails else '-'
-        print(f"   {Color.Wh}{t('field.registrar')}:{Color.Reset} {registrar}")
-        print(f"   {Color.Wh}{t('field.creation_date')}:{Color.Reset} {created}")
-        print(f"   {Color.Wh}{t('field.name_servers')}:{Color.Reset} {ns_str[:120]}")
-        print(f"   {Color.Wh}{t('field.emails')}:{Color.Reset} {em_str[:120]}")
+    if isinstance(w, dict):
+        keys: tuple[str, ...] = _WHOIS_SUMMARY_KEYS
+        if '_error' in w:               # 注册信息查不到时,供应商信息可能仍然查到了
+            keys = tuple(k for k in keys if k in _WHOIS_INFRA_KEYS and w.get(k))
+        for label, value in _whois_rows(w, keys):
+            text = '; '.join(value) if isinstance(value, list) else (value or '-')
+            print(f"   {Color.Wh}{label}:{Color.Reset} {text[:160]}")
     print()
 
     # MX
@@ -6837,7 +7496,8 @@ def _kv_block(pairs) -> _TableBlock:
 
 
 def _whois_blocks(data: dict) -> list:
-    return [_kv_block((t(label_key), data.get(key)) for key, label_key in _WHOIS_FIELDS)]
+    return [_kv_block((label, '; '.join(value) if isinstance(value, list) else value)
+                      for label, value in _whois_rows(data))]
 
 
 def _mx_blocks(data: dict) -> list:

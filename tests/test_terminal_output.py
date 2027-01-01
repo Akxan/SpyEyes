@@ -662,7 +662,7 @@ class TestPrintWhois:
             '更新日期': '2026-08-14 07:01:34',
             'DNS 服务器': 'A.IANA-SERVERS.NET, B.IANA-SERVERS.NET',
             '状态': 'clientTransferProhibited', '邮箱': 'abuse@example.com, admin@example.com',
-            '注册组织': 'Internet Assigned Numbers Authority', '国家': 'US',
+            '注册组织': 'Internet Assigned Numbers Authority', '国家': '美国 (US)',
         }
 
     def test_all_fields_en(self, capsys):
@@ -1027,8 +1027,8 @@ class TestPrintInvestigate:
         assert '预算' not in out and '截断' not in out
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_ZH]
         assert block(out, 'I. WHOIS')[1:] == [
-            '   注册商: Example Registrar', '   创建日期: 1995-08-14',
-            '   DNS 服务器: a.ns.example, b.ns.example', '   邮箱: abuse@example.com']
+            '   注册商: Example Registrar', '   负责人: (未公开)', '   注册组织: -', '   邮箱: abuse@example.com',
+            '   创建日期: 1995-08-14', '   到期日期: -', '   DNS 服务器: a.ns.example, b.ns.example']
         assert block(out, 'II. MX')[1:] == ['   [ + ]   10  mx1.example.com']
         assert block(out, 'III. ')[1:] == [
             '   2 个活子域 / 3 个候选',
@@ -1085,8 +1085,8 @@ class TestPrintInvestigate:
         lines = out.splitlines()
         assert ' Tasks: 0 done · 0 failed · Pivots: 0 done · Elapsed: 0s' in lines
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_EN]
-        assert block(out, 'I. WHOIS')[1:] == ['   Registrar: -', '   Created: -',
-                                              '   Name Servers: -', '   Emails: -']
+        assert block(out, 'I. WHOIS')[1:] == ['   Registrar: -', '   Organization: -', '   Emails: -',
+                                              '   Created: -', '   Expires: -', '   Name Servers: -']
         assert lines.count('   (no data)') == 2
         assert '   0 alive / 0 total' in lines
         assert '   0 emails harvested across 0 pages' in lines
@@ -1138,8 +1138,15 @@ class TestPrintInvestigate:
                                   'emails': ['a@example.com', 'b@example.com']}
         gt.print_investigate(data)
         assert block(capsys.readouterr().out, 'I. WHOIS')[1:] == [
-            '   注册商: -', '   创建日期: -',
-            '   DNS 服务器: ns.single.example', '   邮箱: a@example.com, b@example.com']
+            '   注册商: -', '   注册组织: -', '   邮箱: a@example.com, b@example.com',
+            '   创建日期: -', '   到期日期: -', '   DNS 服务器: ns.single.example']
+
+    def test_whois_failure_still_shows_the_providers(self, capsys):
+        data = investigate_data()
+        data['tasks']['whois'] = {'_error': 'whois-down', 'dns_provider': 'Cloudflare', 'name_servers': ['a.ns.example']}
+        gt.print_investigate(data)
+        assert block(capsys.readouterr().out, 'I. WHOIS')[1:] == [
+            '   ✗ whois-down', '   DNS 服务器: a.ns.example', '   DNS 供应商: Cloudflare']
 
     def test_malformed_user_pivot_entries_are_skipped(self, capsys):
         data = investigate_data()

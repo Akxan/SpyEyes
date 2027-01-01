@@ -43,7 +43,7 @@ SpyEyes 是一个用 Python 编写的命令行 OSINT 工具，作为 Python 包�
 | 查看本机出口 IP | 公开 API：`api.ipify.org` | 是 |
 | 电话号码解析 | 本地 `phonenumbers` 库（中文运营商/归属地） | 否 |
 | 用户名社交平台扫描 | **2963 个**平台 HTTP 探测（Maigret + Sherlock + WhatsMyName），**150 线程并发 + 内容关键词** | 是 |
-| 域名 WHOIS 查询 | `python-whois` 库（直连 RDAP / WHOIS 服务器） | 是 |
+| 域名注册信息 + 供应商识别 | 各注册局的 RDAP 服务（名单来自 IANA）+ `python-whois`；供应商来自 DNS 记录和 `ipwho.is` | 是 |
 | 域名 MX 记录查询 | `dnspython`，使用系统 DNS 解析 | 是 |
 | 邮箱有效性验证 | 本地正则 + MX 记录检查 | 是 |
 | 子域名枚举（v1.3.0 → v1.6.1） | 6 被动源(crt.sh + CertSpotter + HackerTarget + OTX + Wayback)+ **可选 subfinder 30+ 源** + **DNS 字典爆破** + **JS/HTML body host 提取** + DNS A/AAAA/CNAME + HTTP probe | 是 |
@@ -520,13 +520,13 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 
 ### ⑤ 域名 WHOIS 查询
 
-**作用**：查询域名注册信息（注册商、创建/到期日期、DNS 服务器、注册联系人等）。
+**作用**：查询域名的注册信息（注册商、负责人、注册/到期日期、状态等），并识别网站服务器、DNS、邮箱各由哪家提供。
 
 **操作示范**：
 
 ```
 请选择功能 : 5
-请输入域名 : example.com
+请输入域名 : python.org
 ```
 
 **输出示例**：
@@ -534,18 +534,36 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 ```
 ========== WHOIS 查询 ==========
 
- 域名           : EXAMPLE.COM
- 注册商         : RESERVED-Internet Assigned Numbers Authority
- 创建日期       : 1995-08-14 04:00:00+00:00
- 到期日期       : 2026-08-13 04:00:00+00:00
- 更新日期       : 2026-01-16 18:26:50+00:00
- DNS 服务器     : ELLIOTT.NS.CLOUDFLARE.COM, HERA.NS.CLOUDFLARE.COM
- 状态           : clientDeleteProhibited ...
+ 域名               : python.org
+ 注册商             : Gandi SAS
+ 注册商编号         : 81
+ 注册组织           : Python Software Foundation
+ 国家               : 美国 (US)
+ 地址               : Oregon
+ 创建日期           : 1995-03-27 05:00:00
+ 到期日期           : 2033-03-28 05:00:00
+ 更新日期           : 2026-08-12 05:01:11
+ 状态               : clientTransferProhibited
+ DNSSEC             : 未启用
+ 投诉邮箱           : abuse@support.gandi.net
+ 数据来源           : RDAP
+
+ 服务器与供应商
+ DNS 服务器         : ns-1134.awsdns-13.org, ns-2046.awsdns-63.co.uk, ...
+ DNS 供应商         : Amazon Route 53
+ 邮件供应商         : 自建（python.org）
+ 邮件服务器         : mail.python.org
+ 服务器             : Fastly, Inc. (AS54113) · 美国 (United States) — 151.101.0.223, ...
+ CDN / 平台         : Fastly（上面的服务器是它的节点，真实源站被隐藏）
 ```
 
 **说明**：
-- 部分顶级域（如 `.cn`、`.ai`）WHOIS 信息受限或被屏蔽
-- 启用了 WHOIS 隐私保护的域名只能看到代理服务商信息
+- **先查 RDAP，再用 WHOIS 补**：RDAP 是 WHOIS 的官方继任者，走 HTTPS。公司网络或代理软件常常拦掉 WHOIS 用的 43 端口，RDAP 不受影响
+- **`.cn`、`.de`、`.io`、`.jp`、`.ru` 等后缀还没有提供 RDAP**，只能走 WHOIS；43 端口又不通时，注册信息查不到，但「服务器与供应商」照样会给出
+- **负责人多半是隐藏的**：隐私法规实施后，大多数注册局和注册商不再公开个人信息，显示为「已隐藏：隐私保护」；登记的是隐私代理公司时会注明「不是真正的所有人」
+- **套了 CDN 的网站看不到真实服务器**：查到的 IP 属于 CDN 节点，程序会提醒
+- 输入 `www.example.com` 这样的子域名时，注册信息查的是主域名 `example.com`，服务器查的是你输入的那个主机
+- 服务器归属由 `ipwho.is` 提供；RDAP 服务器名单来自 IANA，本地缓存 7 天（`~/.spyeyes/.rdap_servers.json`）
 
 ---
 
@@ -1395,7 +1413,7 @@ python3 tools/build_platforms.py
 1. **数据语言**：`ipwho.is` 返回的城市/地区名仍为英文（国家名已通过本地映射表译成中文）
 2. **用户名扫描准确率有限**：约 1662 个 `other` 长尾平台（主要来自 Maigret）仅做基本检测;命中复查能滤掉"对谁都说存在"的平台,但规则过时造成的漏判仍然存在
 3. **登录墙平台**：LinkedIn / Instagram / TikTok 强反爬，命中率较低
-4. **WHOIS 速度**：跨地区查询某些 TLD 时较慢（10-15 秒）
+4. **WHOIS 速度**：没有 RDAP 的后缀（如 `.cn`）要走 43 端口，跨地区时较慢（5-15 秒）；有 RDAP 的一般 2-3 秒
 5. **无代理支持**：默认走系统直连，无内置 HTTP/SOCKS 代理选项
 6. **国家中文映射表**：约 180 个，极少数小国家可能落到英文 fallback
 

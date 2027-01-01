@@ -108,9 +108,9 @@ Built for **security researchers, penetration testers, bug bounty hunters, SOC a
 <td width="50%">
 
 ### 🔍 Domain WHOIS
-- Registrar, creation/expiration/update dates
-- Name servers, registrant org, contact emails
-- Supports 200+ TLDs
+- RDAP first (HTTPS, works where port 43 is blocked), classic WHOIS fills the gaps
+- Registrar, registrant (or "hidden"), dates, status, DNSSEC, abuse contact
+- **Who runs it**: hosting provider + country, DNS provider, mail provider, CDN detection
 
 ### 📨 Domain MX Records
 - All MX records sorted by preference
@@ -190,13 +190,13 @@ Built for **security researchers, penetration testers, bug bounty hunters, SOC a
 | **HTTP** | `requests` | API calls |
 | **Phone parser** | `phonenumbers` | Google's official phone number library |
 | **DNS** | `dnspython` | MX / A / AAAA queries |
-| **WHOIS** | `python-whois` | Domain registration |
+| **RDAP / WHOIS** | IANA RDAP bootstrap + `python-whois` | Domain registration |
 | **Concurrency** | `concurrent.futures.ThreadPoolExecutor` | Multi-platform parallel scan |
 | **CLI** | `argparse` | Command-line parsing |
 | **Terminal** | ANSI escape sequences | Colored output + TTY detection |
 | **Testing** | `pytest` + `unittest.mock` | Unit tests + HTTP mocking |
 | **CI/CD** | GitHub Actions | Cross-platform multi-version auto-testing |
-| **Data sources** | `ipwho.is` · `api.ipify.org` | IP information APIs |
+| **Data sources** | `ipwho.is` · `api.ipify.org` · registry RDAP servers | IP information, domain registration |
 
 ---
 
@@ -228,7 +228,7 @@ python3 -m spyeyes phone +12025550100
 # Scan a username
 python3 -m spyeyes user torvalds
 
-# WHOIS
+# Domain registration + hosting / DNS / mail providers
 python3 -m spyeyes whois example.com
 
 # MX records

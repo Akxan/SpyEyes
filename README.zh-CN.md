@@ -90,9 +90,9 @@
 <td width="50%">
 
 ### 🔍 域名 WHOIS 查询
-- 注册商、创建/到期/更新日期
-- DNS 服务器、注册组织、邮箱
-- 支持 200+ TLD
+- 先查 RDAP(走 HTTPS,43 端口被拦也能用),缺的字段用 WHOIS 补
+- 注册商、负责人(或注明已隐藏)、注册/到期日期、状态、DNSSEC、投诉联系方式
+- **供应商识别**:服务器属于哪家、在哪个国家,DNS 和邮箱由谁提供,有没有套 CDN
 
 ### 📨 域名 MX 记录
 - 列出所有 MX 记录及优先级
@@ -175,13 +175,13 @@
 | **HTTP** | `requests` | API 调用 |
 | **电话解析** | `phonenumbers` | Google 官方电话号码库 |
 | **DNS** | `dnspython` | MX / A / AAAA 记录查询 |
-| **WHOIS** | `python-whois` | 域名注册信息 |
+| **RDAP / WHOIS** | IANA RDAP 名单 + `python-whois` | 域名注册信息 |
 | **并发** | `concurrent.futures.ThreadPoolExecutor` | 多平台并发扫描 |
 | **CLI** | `argparse` | 命令行参数解析 |
 | **终端** | ANSI escape sequences | 彩色输出 + TTY 检测 |
 | **测试** | `pytest` + `unittest.mock` | 单元测试 + HTTP mock |
 | **CI/CD** | GitHub Actions | 跨平台多版本自动测试 |
-| **数据源 API** | `ipwho.is` · `api.ipify.org` | IP 信息查询 |
+| **数据源 API** | `ipwho.is` · `api.ipify.org` · 各注册局 RDAP 服务 | IP 信息、域名注册信息 |
 
 ---
 
@@ -213,7 +213,7 @@ python3 -m spyeyes phone +8613800138000
 # 扫描用户名
 python3 -m spyeyes user torvalds
 
-# WHOIS 查询
+# 域名注册信息 + 服务器 / DNS / 邮件供应商
 python3 -m spyeyes whois example.com
 
 # MX 记录

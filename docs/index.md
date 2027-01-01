@@ -47,7 +47,7 @@ One tool for the everyday reconnaissance pass — each command works on its own 
   </li>
   <li>
     <h3>📍 IP, phone, WHOIS, MX, email</h3>
-    <p>IP geolocation with ASN and ISP, phone number region and carrier, domain registration, mail servers, email syntax and MX validation.</p>
+    <p>IP geolocation with ASN and ISP, phone number region and carrier, domain registration with hosting / DNS / mail provider detection, mail servers, email syntax and MX validation.</p>
   </li>
   <li>
     <h3>📊 Eight report formats</h3>
@@ -91,7 +91,7 @@ Requires Python 3.10+. Runs on macOS, Linux, Windows and Termux. Prefer a source
 | `investigate` | One domain → WHOIS + MX + subdomains + emails, automatic pivots, one consolidated dossier |
 | `ip` · `myip` | IP geolocation, ASN and ISP (IPv4 / IPv6); show your public IP |
 | `phone` | Parse a phone number: region, carrier, timezone, number type |
-| `whois` · `mx` · `email` | Domain WHOIS, MX records, email syntax + MX validation |
+| `whois` · `mx` · `email` | Domain registration (RDAP + WHOIS) with hosting, DNS and mail providers; MX records; email syntax + MX validation |
 | `history` · `upgrade` | Local query history; one-command self-upgrade |
 
 ## FAQ

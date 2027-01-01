@@ -61,7 +61,7 @@ Linux × {3.10–3.14}、macOS × {3.10, 3.14}、Windows × {3.10, 3.14};Codecov
 大致顺序:CONFIG / env 加载 → UPDATE CHECK → I18N(`TRANSLATIONS`、`t()`)→ Color →
 HTTP(`safe_get`)→ 国家名映射 → 打印工具 → IP / 电话 → 用户名(`Platform`、
 精选 `PLATFORMS`、`_check_username`、`track_username`)→ permute → 递归 →
-WHOIS/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚举 → investigate → `print_*`
+RDAP/WHOIS/供应商/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚举 → investigate → `print_*`
 → 菜单(`MENU_KEYS`、`handle_choice`、`_maybe_save`)→ 报告生成器
 (`_to_markdown/_to_pdf/_to_html/_to_txt/_to_csv/_to_xmind/_to_graph_html`)→
 升级 + 报告目录 + `menu_loop` → CLI(`build_parser`、`_run_subdomain_batch`、
@@ -93,6 +93,16 @@ WHOIS/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚举 → investig
 `bandit.skips=["B110","B112"]` 就是为此;不要在这种 OSINT 源模式之外新增裸 `except: pass`。
 测试用 `monkeypatch.setitem(gt.SUBDOMAIN_SOURCES, name, fn)` 替换数据源 —— 函数是
 通过 dict 查找调用的,对模块函数 `setattr` 不起作用。
+
+### 域名注册信息与供应商(`whois_lookup`)
+- 先 RDAP、缺注册商或注册时间时才查 WHOIS(被拦掉的 43 端口要等 5 秒以上才放弃)。RDAP 服务器按 IANA 对照表直连
+  (`_rdap_servers()`,本地缓存 7 天);不要改成固定走 `rdap.org` —— 它连发十来个请求就限流,只在拿不到对照表时兜底,
+  而且它的 404 可能是「不认识这个后缀」,不能当成域名没注册。`.com` / `.net` 的注册局没有负责人信息,要顺着
+  `rel=related` 链接去注册商那里再取一次(`_rdap_registrar_url` 限制只能是 https 加普通域名)。
+- 供应商(`_domain_infrastructure`)只看 DNS 记录和 IP 归属,与注册信息互不依赖:注册信息失败时 `_error` 和供应商字段
+  会**同时存在**,展示方要两样都处理。新增供应商在 `_DNS_PROVIDERS` / `_MAIL_PROVIDERS` / `_CDN_PROVIDERS` 加一行正则,
+  以 `\.` 开头(匹配前会在主机名前补点,避免 `notcloudflare.com` 误中)。不需要供应商的调用方传 `providers=False`。
+- 展示顺序、标签和值的写法都在 `_WHOIS_FIELDS` / `_whois_rows`,终端和报告共用。
 
 ### 域名邮箱爬虫
 `enumerate_domain_emails` → 被动源 → 可选:发现活跃子域(`enumerate_subdomains(probe=True)`,
@@ -167,6 +177,7 @@ PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆�
 - `~/.spyeyes/history.jsonl` —— 只记每次查询的元数据(`_record_history`);
   `SPYEYES_NO_HISTORY=1` 关闭
 - `~/.spyeyes/.update_check.json` —— 更新检查缓存
+- `~/.spyeyes/.rdap_servers.json` —— RDAP 服务器对照表缓存
 - `~/.spyeyes/env` —— KEY=VALUE 格式,由 `_load_env_file()` 在**导入时**自动加载;
   shell 里 export 的值优先。识别的 key:`SPYEYES_OTX_API_KEY`、`SPYEYES_CERTSPOTTER_API_KEY`、
   `PDCP_API_KEY`(subfinder 读取)、`SPYEYES_GITHUB_TOKEN`、`SPYEYES_PHONE_API_KEY`

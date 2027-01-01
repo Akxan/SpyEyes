@@ -68,7 +68,7 @@ def block_real_network(monkeypatch):
 def reset_global_state(tmp_path, monkeypatch):
     """每个测试前后恢复 _lang、Color、thread-local session、PLATFORMS 缓存。
 
-    并全局隔离 CONFIG_DIR / CONFIG_FILE / HISTORY_FILE / ENV_FILE 到 tmp_path —— 防止
+    并全局隔离 CONFIG_DIR / CONFIG_FILE / HISTORY_FILE / ENV_FILE / 各缓存文件 到 tmp_path —— 防止
     任何测试静默写入用户真实 ~/.spyeyes/（之前 TestRunCli 等多处遗漏 patch
     CONFIG_DIR 导致每次 pytest 都在用户家目录建空 .spyeyes/ 目录）。
 
@@ -87,6 +87,8 @@ def reset_global_state(tmp_path, monkeypatch):
     monkeypatch.setattr(gt, 'HISTORY_FILE', f'{fake_config_dir}/history.jsonl')
     monkeypatch.setattr(gt, 'UPDATE_CACHE_FILE', f'{fake_config_dir}/.update_check.json')
     monkeypatch.setattr(gt, 'ENV_FILE', f'{fake_config_dir}/env')
+    monkeypatch.setattr(gt, 'RDAP_CACHE_FILE', f'{fake_config_dir}/.rdap_servers.json')
+    monkeypatch.setattr(gt, '_RDAP_SERVERS', None)
 
     for var in _BEHAVIOR_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
