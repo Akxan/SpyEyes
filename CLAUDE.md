@@ -55,7 +55,7 @@ Linux × {3.10–3.14}、macOS × {3.10, 3.14}、Windows × {3.10, 3.14};Codecov
 ## 架构
 
 ### 单文件核心(刻意为之)
-几乎所有代码都在 **`spyeyes/__init__.py`**(约 10.5k 行)。不要拆分 —— 项目刻意保持单一导入面
+几乎所有代码都在 **`spyeyes/__init__.py`**(约 11k 行)。不要拆分 —— 项目刻意保持单一导入面
 (`import spyeyes as sp` 拿到全部符号)。`spyeyes/__main__.py` 只调用 `main()`。
 用 `grep -n "^def <name>"` 或 `# ===` 分节横幅定位;**不要相信文档 / 注释里的行号,会漂移。**
 大致顺序:CONFIG / env 加载 → UPDATE CHECK → I18N(`TRANSLATIONS`、`t()`)→ Color →
@@ -105,22 +105,38 @@ RDAP/WHOIS/供应商/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚�
 - 展示顺序、标签和值的写法都在 `_WHOIS_FIELDS` / `_whois_rows`,终端和报告共用。
 
 ### 域名邮箱爬虫
-`enumerate_domain_emails` → 被动源 → 可选:发现活跃子域(`enumerate_subdomains(probe=True)`,
-只保留有 HTTP 响应的 host)→ 最多 3 个 target 并行爬取 → 可选 `--guess` 模式邮箱 → 可选 SMTP 验证。
-`max_pages` 是**总**页数预算,按 target 数均分;每个 target 至少要 `DOMAIN_EMAIL_MIN_PAGES_PER_TARGET`(10)页,
-所以目标数上限 = `max_pages // 10`,超出的子域不爬并记入 `_stats.targets_skipped`(不要再给每个目标"保底"页数,
-那会让总量超出预算)。robots.txt 只认 `User-agent: *` 分组的 Disallow —— 针对别家爬虫的规则与我们无关;
+`enumerate_domain_emails` 同时做三件事:查公开数据源、爬主站、发现子域名(`enumerate_subdomains(probe=True)`);子域名找到后由
+`_rank_crawl_targets` 挑最可能写着邮箱的接着爬(打不开的、和主站相同的不爬)→ 可选 `--guess` 模式邮箱 → 可选 SMTP 验证。
+`max_pages` 是**总**页数预算:主站至少拿一半,其余分给子域名,每个至少 `DOMAIN_EMAIL_MIN_PAGES_PER_TARGET`(10)页,
+不够分的不爬并记入 `_stats.targets_skipped`;子域名用不完的归主站(不要给每个目标「保底」页数,那会让总量超出预算)。
+robots.txt 只认 `User-agent: *` 分组的 Disallow —— 针对别家爬虫的规则与我们无关;
 被 robots 挡下的 URL 数记入 `_stats.robots_skipped`,一页没爬时终端会提示原因。单个 target 内是串行 BFS
 (`deque` + `enqueued` 去重集合、500 ms 速率限制、`DOMAIN_EMAIL_TOTAL_TIMEOUT` 兜底)。
 任何要请求的地址 —— 页面、链接、robots.txt 里的 sitemap —— 都必须通过 `_url_in_domain`
 (基于 `.hostname`:带端口的站内链接放行,`user@evil.com` 这类绕过被拒)。新增爬取路径也要
 遵守:robots.txt / sitemap 是目标站可控的输入(爬虫 SSRF)。
 
+### 本机 IP(`lookup_my_ip`)
+开着代理时分开给出「网站看到的」(`exit`)和「真实的」(`real`)。真实 IP 靠 `_physical_routes()` 找到物理网卡、把 socket 绑上去,
+绕过代理直接问 `ipwho.is` 和 STUN 服务器;代理软件返回假地址(`198.18.0.0/15`)时改为直接向公共 DNS 查询。
+**只有这个命令可以绕过代理**,其它请求一律走用户平时的网络;`--no-direct` 关闭直连。Windows 的直连没有实测过。
+测试和文档里的地址只用文档保留段(`192.0.2.0/24`、`198.51.100.0/24`、`203.0.113.0/24`)。
+
+### 用户名变形(`permute_username`)
+`_ranked_variations` 按可能性排序:完整姓名在前,单个词和首字母缩写最后;带重音的名字先给出 `_to_ascii_letters` 的写法。
+扫描统一走 `scan_variations()`,默认只扫前 `PERMUTE_SCAN_LIMIT`(10)个,`--limit` 可调 —— 全扫三个词的名字要二十多分钟。
+
+### 子域名对比与查询历史
+- `diff` 只接受子域名扫描的 JSON(没有 `subdomains` 列表就报错)。某次扫描有数据源没回答时,`_diff_warnings` 会提醒
+  「消失」的可能只是没查到。字段名和值的写法在 `_DIFF_FIELDS` / `_diff_value`。
+- `history` 的每条结果由 `_history_result` 写成一句话,终端和导出共用 `_history_row`(时间 / 命令 / 查询内容 / 结果)。
+
 ### 综合调查(`do_investigate`)
 MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails(邮箱任务用
 `include_subdomains=False`,避免子域枚举跑两遍)。阶段 2 的 pivot 是单向 DAG
-(活跃子域 A 记录 → `track_ip`;像真人的邮箱本地部分,用 `_personal_email_score` 打分、
-跳过 role 账号 → `track_username`),物理上不可能成环。上限:`max_pivot_ips`、
+(活跃子域 A 记录 → `track_ip`,承载子域名多的 IP 优先;像真人的邮箱本地部分,用 `_personal_email_score(local, domain)`
+打分 → `track_username`),物理上不可能成环。打分会跳过公用邮箱和 `python-dev` 这类邮件列表;名字太常见
+(命中率超过 `COMMON_NAME_HIT_RATE`)时只说明「太常见」,报告和关系图都不列账号。上限:`max_pivot_ips`、
 `max_pivot_emails`、`budget`。预算只能截停 *pivot* —— 阶段 1 的线程无法取消,
 总会在各自超时内跑完。`graph`(nodes/edges)由 `_build_investigate_graph` 生成,
 `_to_graph_html` 负责渲染。
@@ -129,15 +145,18 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
 `_report_doc(prefix, data)` 把查询结果变成与格式无关的 `_Report`(类型、对象、概要、内容块);内容块有 `_Heading` / `_Para` /
 `_TableBlock` / `_ListBlock` / `_Facts`(概览)/ `_Lifeline`(域名注册期),文本都是**未转义**的原文。设计见
 `docs/design/2027-01-01-report-redesign.md`。**新增字段或章节只改对应的 `_*_blocks()`**,不要在某一种格式里单独加内容。
-- HTML 和 PDF 全部由它渲染。Markdown / TXT / XMind 里子域名、域名邮箱(TXT / XMind 还有用户名、MX、变形)保留专用写法
-  (有人用脚本解析),但提示类内容(数据源失败、截断、被拦截)仍取自 `_subdomain_notes` / `_email_notes` / `_username_notes`。
-  CSV 保持英文 key,不走内容块。
+- 除 JSON 外的格式**全部**由它渲染,没有例外。CSV 由 `_csv_rows` 取内容块里的表格(用户名、子域名、邮箱、批量查询、历史各一张表),
+  其余按「章节 / 条目 / 字段 / 值」展开;表头跟随界面语言。给脚本用的只有 JSON,不要为了「方便解析」在别的格式里保留特殊写法。
+- TXT 固定 100 列宽(`_TXT_WIDTH`);`_TableBlock.under` 里的列(IP、CNAME)另起一行。折行时不能拆开的一小段用
+  `_keep_together`(不换行空格),`_wrap_words` 输出前会换回普通空格,Markdown / CSV / XMind 也要换回。
 - 字段表类命令的标签在 `_RECORD_LABELS`,没用的接口字段列在 `_RECORD_SKIP`;没登记的 key 原样显示,不会丢。
-- PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆开,否则整份 PDF 生成失败。内置中文字体缺 `✓ ✗ ⚠`,
-  由 `_PDF_SYMBOLS` 替换;粗体只对英文数字有效(`_pdf_para_text(bold=True)`)。
+- PDF 表格的行不能跨页,超长单元格必须经 `_pdf_split_long_row` 拆开,否则整份 PDF 生成失败。字体用系统自带的
+  黑体并嵌入(`_PDF_SYSTEM_FONTS`),找不到才退回 reportlab 内置中文字体(缺 `✓ ✗ ⚠`,由 `_PDF_SYMBOLS` 替换,也没有粗体)。
+  页面必须画白底:透明底在深色衬底的阅读器里看不清。标题用 `CondPageBreak` 预留几行,不要让它带着整张表跳页。
 - HTML 和关系图**不加载任何外部资源**,CSP 按哈希只放行 `_REPORT_JS` / `_GRAPH_JS`:不要加外链字体、CDN 脚本或内联事件。
   链接一律经 `_safe_href`。只做浅色(用户明确不要深色)。改完用浏览器截图看桌面和 500px 宽两种效果。
-- 关系图:`_graph_data` 产出节点和边,`_graph_layout` 分列排位置(Python 里算好,输出静态 SVG)。新增节点类型要同时加
+- 关系图:`_graph_data` 产出节点和边,`_graph_layout` 分列排位置(Python 里算好,输出静态 SVG)。几个主机用的是完全相同的一组 IP 时由
+  `_graph_merge_ips` 合成一个节点。新增节点类型要同时加
   `graph.kind.*` 翻译和 `_GRAPH_CSS` 里的 `.k-*` 颜色(`test_every_kind_has_a_name_and_a_colour` 会检查)。
 
 ### 报告生成(`--save`)
@@ -197,8 +216,8 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
   `<仓库>/Downloads/` > 打包安装 `~/Downloads/spyeyes/`(绝不写进 site-packages)。
 
 ### 平台数据
-2963 个用户名平台 = 精选 `PLATFORMS` 列表(去重后 209 个,含全部中文 / 西语 / 18+ 手选)
-**运行时合并** `spyeyes/data/platforms.json`(2852 个,来自 Maigret/Sherlock/WhatsMyName;
+2795 个用户名平台 = 精选 `PLATFORMS` 列表
+**运行时合并** `spyeyes/data/platforms.json`(2661 个,来自 Maigret/Sherlock/WhatsMyName;
 重名或同地址时精选优先)。去重同时按名字和地址模板(`_platform_url_key`:忽略 http/https、`www.`、
 结尾的 `/`、大小写)—— 上游三个库会给同一个网址起不同的名字,只按名字去重会让同一个账号在结果里出现两次。
 - `PLATFORMS` 定义后即被删除;`spyeyes.PLATFORMS` 走 PEP 562 `__getattr__` →
@@ -217,19 +236,22 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
   它会跳过 `protocol` 为 dns / tor / i2p 的条目,丢弃非 http(s) 或带未展开占位符的地址;任一上游的解析结果
   低于 `MIN_PLATFORMS_PER_SOURCE`、或合并后少于 `MIN_PLATFORMS_TOTAL` 时直接失败,不写文件。
   每类规则上限 `MAX_PATTERNS_PER_PLATFORM = 8`(引擎的"用户不存在"提示按语言列,3 条不够)。
-- **改内置数据前先对照上游**:`platforms.json` 是 2026-05-02 生成的快照。修数据时取回当时的上游版本
-  (GitHub API `commits?path=…&until=…`)逐条核对,只改能精确对上的条目;改完再用修好的脚本对快照
-  在内存里重建一遍做比对,并抽样用真实网站验证(一个乱码名 + 一个常见名,看误报和命中的变化)。
-  不要凭印象判断上游字段的含义 —— 两次大错都是这么来的。
+- **规则要实测**:`platforms.json` 是 2027-01-02 重建的。`tools/verify_platforms.py` 对每个网站用真实账号、常见名和乱码名各请求一次,
+  选出能分辨真假的最简单规则,再用程序自己的 `_check_username` 验收;分辨不了的不收。本机网络问不到的(反爬、登录墙、连不上)
+  保留上游规则并标 `"unverified": true`(729 个):它们只用来找账号,不用来断言「没有这个用户」。
+  改单个网站用 `python tools/verify_platforms.py 域名` 检查。不要凭印象判断上游字段的含义 —— 两次大错都是这么来的。
+- **快速模式**:`--quick` 是虚拟类别 `popular`,由 `_popular_platforms()` 取前 `QUICK_PLATFORM_COUNT`(700)个知名平台。
 - 扫描模式菜单和 `--quick` 帮助里写着各类平台数量(`mode.*`),`TestShippedPlatformData` 会拿它们和数据比对;
-  README / 教程里的"45 中文圈 + 33 西语圈 + 704 论坛"、类别表、总数 2963(README、教程、`docs/index.md`、
-  `docs/_config.yml`、`pyproject.toml`、模块文档字符串)要手动同步;仓库描述和社交预览图用的是约数"2,900+"。
+  教程里的类别表、总数 2795(两份 README、教程、`docs/index.md`、
+  `docs/_config.yml`、`pyproject.toml`、模块文档字符串)要手动同步;仓库描述和社交预览图用的是约数"2,700+"。
 - 路径用 `os.path.realpath(__file__)`,**不要**用 `abspath` —— `abspath` 在 brew/pipx 软链
   安装下会找不到 data 目录,静默丢掉整份 JSON。不要改。
 
 ### 用户名判定(`_check_username` / `_check_username_verified`)
-- 非 200 不等于「未找到」:429 / 999 直接算被拦(`STATUS_WAF`);403 / 503 要有证据才算 ——
-  响应头(`cf-mitigated`、`x-amzn-waf-action`)或响应体里的 WAF 指纹;HEAD 遇到 403 / 503 会换 GET 再看一次。
+- 只用 GET。三种结论要分清:**存在** / **不存在**(404、410、平台声明的状态码、或命中「不存在」规则)/ **没有回答**
+  (`STATUS_WAF`:429、999、403、要求登录等;`STATUS_NETWORK_ERROR`:超时、5xx)。拿不准时归为「没有回答」,不能说成「没有」。
+- 没有回答的知名平台要列出来并附链接(终端和报告都有)。
+- 规则比对前,页面和规则都按 Unicode 转小写(以前页面按 ASCII 转,非英文规则永远匹配不上)。
 - **命中复查**:`track_username` 默认(`verify_hits=True`)对每个命中再用乱码用户名
   (`_make_control_username()`)查一次,乱码也命中 → `STATUS_UNVERIFIABLE`,不计入命中。
   这是对付「只看 HTTP 200」平台误报的办法 —— 实测借用上游内容规则反而大幅增加漏判,不要再走那条路。
@@ -300,7 +322,7 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
 1. 核心函数 `do_xxx(input)` 返回 `dict`(失败带 `_error`,成功返回结构化数据)。
 2. 写 `print_xxx(data)` 负责终端输出。
 3. 报告:写 `_xxx_blocks(data)` 并接进 `_report_doc`(字段表类只需在 `_RECORD_LABELS` 登记标签),在 `_REPORT_KINDS` 和
-   `_XMIND_CMD_EMOJI` 各加一项;有关联关系的再给 `_graph_data` 加分支,CSV 在 `_to_csv` 单独加。
+   `_XMIND_CMD_EMOJI` 各加一项;有关联关系的再给 `_graph_data` 加分支,CSV 有「一行一条」结构的在 `_csv_rows` 加。
 4. 在 `build_parser()` 加 parser(`parents=[common]`)和 `epilog` 示例,在 `run_cli()` 加分发;
    给 `_record_history` 加分支(未知命令不会写历史)。
 5. 菜单:`MENU_KEYS` + `handle_choice` + 对应翻译 key。
@@ -329,13 +351,16 @@ MVP 只支持 domain。阶段 1 并发跑 whois / mx / subdomain / domain-emails
   `subdomain-enumeration` …)搭配;换 topic 前先用
   `gh api "search/repositories?q=topic:<名字>&per_page=1" -q .total_count` 看有没有人用。
 - **`README.md`**:开头的「What is SpyEyes?」是一句能被单独引用的定义 + 功能清单 + 事实表;
-  「FAQ」的小标题直接写成用户会问的问题。新增或删减功能时这两处要同步,说法必须与代码一致。
+  「Export your results」放导出效果图和示例文件;「FAQ」的小标题直接写成用户会问的问题。标题不加 emoji(锚点会变成 `#-xxx`)。新增或删减功能时这两处要同步,说法必须与代码一致。
 - **`docs/index.md`**:Pages 首页(落地页),含首屏、功能卡片、命令表、FAQ 和 JSON-LD
   (`SoftwareApplication` + `FAQPage`);FAQ 的问答要与 README 和 JSON-LD 三处保持一致。
   站点用自己的版式 `docs/_layouts/default.html` + `docs/assets/css/site.css`(不用官方主题,不加载外部资源),
   教程 / 更新日志等文档页共用它。`docs/_config.yml` 的 title / tagline / description 会进 `<title>` 和 meta。
   Pages 不渲染 `CONTRIBUTING.md` / `README.md` 这类文件名,除非文件自带 front matter。
   本机没有 Jekyll,改完推送后用浏览器看线上效果;平台数量等数字也写在这页和 `social-card.svg` 里。
+- **演示图**在 `docs/assets/demo/`(`*.en.*` / `*.zh.*` 成对),是真实运行的录屏和真实报告的截图;示例文件在 `docs/examples/`
+  (对象是 python.org)。输出或报告版式有明显变化时要重做,不要手工改图。**注意隐私**:CloudFront、Google 这类按访问者位置返回
+  就近机房 IP 的域名会暴露录制地点,要换成从别处查到的结果;不要录 `myip`,路径里不要出现本机用户名。
 - 中文内容放 `README.zh-CN.md`,两份 README 的章节要对等(曾经中文版缺环境变量表、退出码、安全入口)。
 - 站点的社交预览图是 `docs/assets/social-card.jpg`(源文件 `social-card.svg`,用 `qlmanage -t -s 1200`
   渲染后 `sips -c 630 1200` 裁切)。GitHub 仓库页自己的预览图只能在 Settings 里手动上传,API 改不了。

@@ -8,43 +8,35 @@
 
 [![CI](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml/badge.svg)](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Akxan/SpyEyes/branch/main/graph/badge.svg)](https://codecov.io/gh/Akxan/SpyEyes)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Version](https://img.shields.io/badge/version-1.9.0-0b7a70.svg)](docs/CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/tests-2033%20passed-success.svg)](tests/)
+[![Platforms](https://img.shields.io/badge/username%20sites-2795-orange.svg)](#commands)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-1783%20passed-success.svg)](tests/)
-[![Platforms](https://img.shields.io/badge/platforms-2963-orange.svg)](#-comparison-with-similar-tools)
-[![Reports](https://img.shields.io/badge/reports-8%20formats-9cf.svg)](#-report-formats-8-types)
-[![Commands](https://img.shields.io/badge/commands-14-blueviolet.svg)](docs/TUTORIAL.md)
-[![Version](https://img.shields.io/badge/version-1.9.0-blueviolet.svg)](docs/CHANGELOG.md)
-[![Docs](https://img.shields.io/badge/docs-online-blue.svg)](https://akxan.github.io/SpyEyes/)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Termux-lightgrey)](#-installation)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](docs/CONTRIBUTING.md)
-[![Maintenance](https://img.shields.io/maintenance/yes/2026.svg)](https://github.com/Akxan/SpyEyes/commits/main)
+[![OS](https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Termux-lightgrey)](#installation)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[![Stars](https://img.shields.io/github/stars/Akxan/SpyEyes?style=social)](https://github.com/Akxan/SpyEyes/stargazers)
-[![Forks](https://img.shields.io/github/forks/Akxan/SpyEyes?style=social)](https://github.com/Akxan/SpyEyes/network/members)
-[![Issues](https://img.shields.io/github/issues/Akxan/SpyEyes.svg)](https://github.com/Akxan/SpyEyes/issues)
-[![Last Commit](https://img.shields.io/github/last-commit/Akxan/SpyEyes.svg)](https://github.com/Akxan/SpyEyes/commits/main)
+**English · [简体中文](README.zh-CN.md)**
 
-**🇬🇧 English · [🇨🇳 简体中文](README.zh-CN.md)**
-
-[**📖 Tutorial**](docs/TUTORIAL.md) · [**📝 Changelog**](docs/CHANGELOG.md) · [**❓ FAQ**](#-faq) · [**🐛 Report Bug**](https://github.com/Akxan/SpyEyes/issues) · [**🤝 Contribute**](docs/CONTRIBUTING.md)
+[**Website**](https://akxan.github.io/SpyEyes/) · [**Tutorial (中文)**](docs/TUTORIAL.md) · [**Changelog**](docs/CHANGELOG.md) · [**FAQ**](#faq) · [**Report a bug**](https://github.com/Akxan/SpyEyes/issues)
 
 </div>
 
----
+![SpyEyes in a terminal: a WHOIS lookup of python.org with its hosting, DNS and mail providers, a username search for octocat across 327 code sites, and a subdomain scan saved as an HTML report](docs/assets/demo/commands.en.gif)
 
-## 📖 What is SpyEyes?
+<sub>A real session: <code>whois</code>, <code>user</code> and <code>subdomain</code>. The wait during the subdomain scan is sped up 10×.</sub>
+
+## What is SpyEyes?
 
 **SpyEyes is a free, open-source OSINT (open-source intelligence) toolkit for the command line, written in Python.** One install gives you 14 commands that cover the everyday reconnaissance workflow:
 
-- **Username search** — check one username across **2,963 websites** (social networks, forums, code hosts, Chinese- and Spanish-language platforms), with hit verification to filter false positives
-- **Subdomain enumeration** — 6 passive sources (crt.sh, CertSpotter, HackerTarget, AlienVault OTX, Wayback Machine, optional subfinder) + DNS bruteforce + HTTP probing
-- **Domain email harvesting** — 6 free sources plus an in-domain crawler, no sign-up
-- **IP geolocation, phone number lookup, WHOIS, MX records, email validation**
-- **`investigate`** — one domain in, a consolidated multi-source dossier and relationship graph out
-- **8 report formats** — JSON, Markdown, HTML, PDF, TXT, CSV, XMind and an interactive graph
-
-It needs **no API keys**, runs on **macOS, Linux, Windows and Termux**, and is **fully bilingual (English / 简体中文)** — interface, error messages and report content.
+- **Username search** — check one username across **2,795 websites** (social networks, forums, code hosts, Chinese- and Spanish-language platforms), and re-check every hit to filter false positives
+- **Subdomain enumeration** — 6 passive sources (crt.sh, CertSpotter, HackerTarget, AlienVault OTX, Wayback Machine, optional subfinder), optional DNS bruteforce, DNS validation and an HTTP probe
+- **Domain email harvesting** — 6 free sources plus a crawler that stays inside the domain
+- **WHOIS with provider detection** — registrar, registrant, dates, and who runs the hosting, DNS and mail
+- **IP geolocation, phone number lookup, MX records, email validation**
+- **`myip`** — your public IP, and your real IP when a proxy or VPN is on
+- **`investigate`** — one domain in, one report and relationship graph out
+- **8 report formats** — HTML, relationship graph, PDF, Markdown, TXT, CSV, XMind and JSON
 
 | | |
 |---|---|
@@ -54,355 +46,203 @@ It needs **no API keys**, runs on **macOS, Linux, Windows and Termux**, and is *
 | **Install** | `pipx install git+https://github.com/Akxan/SpyEyes.git` |
 | **API keys** | None required (optional free keys raise rate limits) |
 | **Interface** | CLI subcommands + interactive menu, English / 简体中文 |
+| **Runs on** | macOS, Linux, Windows, Termux (Android) |
 
-Built for **security researchers, penetration testers, bug bounty hunters, SOC analysts, threat hunters, red / blue teams and CTF players**.
+It is built for security researchers, penetration testers, bug bounty hunters, SOC analysts, threat hunters, red and blue teams, and CTF players.
 
-### 💎 Highlights
+## Export your results
 
-- **14 commands in one tool, fully bilingual**: UI, error messages and **report content** all follow `--lang`
-- **2963 username platforms**: merged from Maigret + Sherlock + WhatsMyName, including 45 Chinese-region + 33 Spanish-region + 704 forums; 150-thread concurrency, full scan in ~20 s; keyword + `must_contain` double check + block detection + hit verification (each hit is re-checked with a random gibberish username; sites that say "exists" for anything are not counted); `permute` variations and `--recursive` follow-up scans
-- **Subdomains from 7 dimensions**: 6 passive sources (crt.sh / CertSpotter / HackerTarget / OTX / Wayback / optional subfinder with 30+ sources) + DNS bruteforce + JS/HTML host extraction + DNS validation + HTTP probe + wildcard detection; `--alive-only` adds an HTTP filter automatically under wildcard DNS / DNS hijacking
-- **Domain email harvest — free, no sign-up**: crt.sh + WHOIS + Bing + DuckDuckGo + Wayback + GitHub run concurrently, plus a parallel multi-target crawler (in-domain URLs only) and `--guess` name-pattern generation
-- **`investigate` dossier**: give it one domain — WHOIS + MX + subdomains + domain emails run concurrently, then it pivots automatically (alive-subdomain IPs → IP enrichment; personal-looking emails → username scan) into one consolidated report and relationship graph
-- **Monitoring & batch**: `diff old.json new.json` shows added / removed / changed results between two scans; `--batch domains.txt` scans many domains with one report each
-- **8 report formats**: JSON / Markdown / HTML / PDF / TXT / CSV / XMind / relationship graph. HTML reports have search, status filters, sortable columns and a phone layout; reports load nothing from the network; CSV is formula-injection safe and opens in Excel without mojibake
-- **Low-friction daily use**: one `~/.spyeyes/env` file for all API keys; live progress for every long-running step; interactive-mode reports default to `<project_root>/Downloads/` (source) or `~/Downloads/spyeyes/` (packaged install)
-- **Update check + one-click upgrade**: 24 h-cached check against GitHub Releases; `spyeyes upgrade` detects pip / pipx / source installs and only upgrades PEP 668 environments (e.g. Homebrew) after you confirm
-- **Calm colors**: body text in your terminal's own color, color only as accents — readable on dark / light backgrounds and on Windows; `SPYEYES_THEME=classic` restores the old bright green, `--no-color` / `NO_COLOR` turns color off
-- **1,783 pytest tests** (92% line coverage): ruff / mypy / bandit clean, CI on Linux × Python 3.10–3.14 and macOS / Windows × Python 3.10 & 3.14
+Every command can save its result in 8 formats. On the command line, the file extension picks the format:
 
----
+```bash
+spyeyes subdomain python.org --alive-only --save python.org.html
+```
 
-## ✨ Features
+In the interactive menu, pick a format from the list, then save the same result in as many others as you need:
+
+![The interactive menu saves one WHOIS result first as HTML, then as PDF](docs/assets/demo/export.en.gif)
+
+### HTML: search, filter, sort, copy
+
+One self-contained file that opens in any browser and loads nothing from the internet. Search as you type, click the bar to filter by status, click a heading to sort, or copy a whole column.
+
+![Searching, filtering and sorting a subdomain report in the browser](docs/assets/demo/report.en.gif)
 
 <table>
 <tr>
-<td width="50%">
-
-### 🌐 IP Tracking
-- **IPv4 & IPv6** support
-- Country, city, ISP, ASN, geo-coords
-- Auto-generated Google Maps link
-- **Chinese country names** (180+ regions)
-
-### 📡 My IP
-- Show current public egress IP
-- Real-time refresh after VPN/proxy switch
-
-### 📱 Phone Tracking
-- Chinese region info (北京市 / 上海市 ...)
-- Chinese carriers (中国移动 / 联通 / 电信)
-- Timezone, E.164 / international / mobile-dial format
-- 12 number type categories (mobile / landline / VoIP / pager ...)
-
-### 👤 Username Scan
-- **2963 platforms** (Maigret + Sherlock + WhatsMyName, with Maigret engine resolution)
-- **45 Chinese-region** + **33 Spanish-region** + **704 forums**
-- **150-thread concurrent**, full ~20s, quick mode ~10s
-- Dual detection: not-found patterns + must-contain + block detection (WAF challenges / rate limits are not reported as "not found")
-- **Hit verification**: every hit is re-checked with a random gibberish username; sites where gibberish also "exists" are marked *unverifiable* and not counted
-- Shows hits only by default, use `--all` for full report
-- `--recursive` for follow-up scans (depth 0-2), `permute` subcommand for username variations
-
-</td>
-<td width="50%">
-
-### 🔍 Domain WHOIS
-- RDAP first (HTTPS, works where port 43 is blocked), classic WHOIS fills the gaps
-- Registrar, registrant (or "hidden"), dates, status, DNSSEC, abuse contact
-- **Who runs it**: hosting provider + country, DNS provider, mail provider, CDN detection
-
-### 📨 Domain MX Records
-- All MX records sorted by preference
-- Useful for email infrastructure intel
-
-### ✉️ Email Validation
-- Regex format check
-- MX record validation (no test emails sent)
-- Privacy-respecting: zero traces
-
-### 🌐 Subdomain Enumeration
-- **Passive multi-source (6 sources)**: `crt.sh` + CertSpotter + HackerTarget + AlienVault OTX + Wayback Machine in concurrent fan-out
-- **Optional subfinder relay**: auto-detects `subfinder` binary and relays to 30+ sources (virustotal / shodan / censys / chaos / fofa / quake / securitytrails ...); zero overhead if not installed
-- **DNS dictionary bruteforce (opt-in)**: built-in ~220 high-hit prefixes + `SPYEYES_DNS_WORDLIST=/path` for custom big wordlists; `--bruteforce` to enable
-- **JS / HTML host extraction (default on)**: regex-scans the already-fetched 16KB probe body for hardcoded host references (e.g. `fetch('https://api.example.com/...')`), then re-resolves found hosts; `--no-js-extract` to disable
-- **DNS validation**: A / AAAA / CNAME (default 30 workers)
-- **HTTP probe**: status_code + `<title>` (`--no-probe` to skip)
-- **Wildcard detection**: 32-char random prefix probe; flags unreliable results
-- All 8 report formats supported (HTML clickable links for alive subs)
-
-### 📊 OSINT Monitoring / Batch
-- **Diff mode**: `spyeyes diff old.json new.json` — find **added / removed / changed** subdomains across two scans (essential for continuous monitoring)
-- **Batch domain input**: `spyeyes subdomain --batch domains.txt --batch-save-dir reports/` — per-domain reports, Ctrl+C interruptible
-- **`--alive-only` everywhere**: filters CLI / JSON / all 8 export formats
-
-### 🕵 Investigate
-- `spyeyes investigate example.com`: WHOIS + MX + subdomains + domain emails, **4 tasks concurrently**
-- **One-way pivots**: alive-subdomain IPs → IP enrichment; personal-looking email local-parts → username scan (role accounts like noreply / info / admin are skipped)
-- Size it with `--depth 0|1` / `--budget SECONDS` / `--max-pivot-ips` / `--max-pivot-emails`
-- Reports: every format has the full set of sections, `.graph.html` draws the investigation graph, JSON always has the full data
-
-### 🚀 General Enhancements
-- **CLI args mode**: scriptable
-- **JSON output**: pipe-friendly with jq
-- **Result saving**: `--save DIR` auto-persistence
-- **100% progress feedback**: every >2s operation has live progress
-- **Color terminal**: calm default palette (body text in your terminal's own color, color only as accents — readable on dark and light backgrounds); `SPYEYES_THEME=classic` brings back the old bright-green look; disable with `--no-color` or the `NO_COLOR` env var
-- **One-click upgrade**: `spyeyes upgrade` / menu `[12]`
-- **Cross-platform**: macOS / Linux / Windows / Termux
-
-</td>
+<td width="72%"><img src="docs/assets/demo/html.en.png" alt="HTML report of the python.org subdomains with a search box, a status bar and a table of hosts"></td>
+<td width="28%"><img src="docs/assets/demo/phone.en.png" alt="The same HTML report on a phone: every row becomes a card"></td>
+</tr>
+<tr>
+<td align="center">On a computer</td>
+<td align="center">On a phone</td>
 </tr>
 </table>
 
----
+### Relationship graph: what is connected to what
 
-## 🆚 Comparison with similar tools
+Columns run from left to right, and hosts that use the same servers lead to the same node. Point at a node to highlight everything it is connected to.
 
-| Tool | IP | Phone | Username | WHOIS | MX | Email | Subdomain | Domain Emails | Diff | Batch | Reports | Chinese |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [Sherlock](https://github.com/sherlock-project/sherlock) | ❌ | ❌ | ✅ (400+) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 1 | ❌ |
-| [Maigret](https://github.com/soxoj/maigret) | ❌ | ❌ | ✅ (3000+) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 1-2 | ❌ |
-| [holehe](https://github.com/megadose/holehe) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | 1 | ❌ |
-| [theHarvester](https://github.com/laramies/theHarvester) | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ (some paid) | ❌ | ❌ | 1-2 | ❌ |
-| [Subfinder](https://github.com/projectdiscovery/subfinder) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | 1 | ❌ |
-| [Recon-ng](https://github.com/lanmaster53/recon-ng) | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | 1 | ❌ |
-| **SpyEyes** | ✅ | ✅ | ✅ **(2963)** | ✅ | ✅ | ✅ | ✅ **(7 dim)** | ✅ **(6 free)** | ✅ | ✅ | **8** | ✅ |
+![Relationship graph of python.org: thirteen hosts share one group of servers, four others share a second one](docs/assets/demo/graph.en.png)
 
-> 💡 **Positioning**: SpyEyes is an **all-in-one, bilingual, report-rich** OSINT toolkit. For username search alone, Maigret extracts more detail per site; SpyEyes covers the whole reconnaissance pass — 14 commands, 8 export formats, English / 简体中文 — in one tool.
+### PDF: ready to hand over
 
----
+Black on white, with selectable text, clickable links and embedded fonts.
 
-## 🛠 Tech Stack
+![First pages of the WHOIS and subdomain PDF reports](docs/assets/demo/pdf.en.png)
 
-<div align="center">
+### TXT and CSV: for tickets and spreadsheets
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![Requests](https://img.shields.io/badge/Requests-2C5BB4?style=for-the-badge&logo=python&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white)
-![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+![The plain-text report and the CSV file opened as a spreadsheet](docs/assets/demo/text.en.png)
 
-</div>
+### Open the example files
 
-| Layer | Tech / Library | Purpose |
+These files were all made by SpyEyes from one scan of python.org:
+
+| Format | Example | Good for |
 |---|---|---|
-| **Language** | Python 3.10+ | Core |
-| **HTTP** | `requests` | API calls |
-| **Phone parser** | `phonenumbers` | Google's official phone number library |
-| **DNS** | `dnspython` | MX / A / AAAA queries |
-| **RDAP / WHOIS** | IANA RDAP bootstrap + `python-whois` | Domain registration |
-| **Concurrency** | `concurrent.futures.ThreadPoolExecutor` | Multi-platform parallel scan |
-| **CLI** | `argparse` | Command-line parsing |
-| **Terminal** | ANSI escape sequences | Colored output + TTY detection |
-| **Testing** | `pytest` + `unittest.mock` | Unit tests + HTTP mocking |
-| **CI/CD** | GitHub Actions | Cross-platform multi-version auto-testing |
-| **Data sources** | `ipwho.is` · `api.ipify.org` · registry RDAP servers | IP information, domain registration |
+| **HTML** `.html` | [Subdomains](https://akxan.github.io/SpyEyes/examples/python.org-subdomains.html) · [WHOIS](https://akxan.github.io/SpyEyes/examples/python.org-whois.html) | Reading, searching and sharing |
+| **Graph** `.graph.html` | [Subdomains](https://akxan.github.io/SpyEyes/examples/python.org-subdomains.graph.html) · [WHOIS](https://akxan.github.io/SpyEyes/examples/python.org-whois.graph.html) | Seeing which hosts share a server |
+| **PDF** `.pdf` | [Subdomains](docs/examples/python.org-subdomains.pdf) · [WHOIS](docs/examples/python.org-whois.pdf) | Formal reports, archive (needs `reportlab`) |
+| **Markdown** `.md` | [Subdomains](docs/examples/python.org-subdomains.md) | GitHub issues, wikis, notes |
+| **TXT** `.txt` | [Subdomains](docs/examples/python.org-subdomains.txt) | Tickets, chat, email |
+| **CSV** `.csv` | [Subdomains](docs/examples/python.org-subdomains.csv) | Excel, Google Sheets |
+| **XMind** `.xmind` | [Subdomains](docs/examples/python.org-subdomains.xmind) | Mind maps (XMind 8 and later) |
+| **JSON** `.json` | [Subdomains](docs/examples/python.org-subdomains.json) | Scripts and other tools |
 
----
+- Report text, including CSV headings, follows `--lang en` or `--lang zh`. Scripts should read JSON, whose keys never change with the language.
+- `--save DIR/` (a folder) always writes JSON with a timestamped name. Give a file name to choose another format.
+- Everything taken from other websites is escaped, CSV cells are protected against formula injection, and HTML reports only run their own script.
 
-## 🚀 Quick Start
+## Commands
 
-### One-liner install & run (macOS / Linux)
+| Command | What it does | Useful options |
+|---|---|---|
+| `user NAME` | Checks a username on 2,795 sites (about 30 s) | `--quick` only the 700 best-known sites (about 10 s) · `--category code,social` · `--recursive` · `--all` |
+| `permute "John Doe"` | Lists likely usernames for a name, most likely first | `--scan` checks the 10 most likely ones · `--limit N` |
+| `subdomain DOMAIN` | Finds subdomains and checks which ones are in use | `--alive-only` · `--bruteforce` · `--batch domains.txt` · `--max-hosts N` |
+| `diff OLD.json NEW.json` | Compares two subdomain scans: new, gone and changed hosts | |
+| `domain-emails DOMAIN` | Finds email addresses published for a domain | `--no-crawl` · `--max-pages N` · `--guess "John Doe"` · `--verify-smtp` |
+| `investigate DOMAIN` | Runs WHOIS, MX, subdomains and emails together, then looks up the IPs and the mailbox names | `--depth 0` no follow-up · `--budget SECONDS` |
+| `whois DOMAIN …` | Registration data (RDAP first, then WHOIS) plus hosting, DNS, mail and CDN providers | several domains at once |
+| `mx DOMAIN …` | Mail servers and the mail provider | several domains at once |
+| `email ADDRESS` | Checks the format and whether the domain accepts mail; sends nothing | |
+| `ip ADDRESS` | Location, network, time zone, and whether it belongs to a hosting company | |
+| `myip` | Your public IP, and your real IP behind a proxy or VPN | `--no-direct` skips the real-IP lookup |
+| `phone NUMBER` | Region, carrier, number type, time zone and standard formats | |
+| `history` | Your recent queries, stored only on your computer | `--search TEXT` · `--limit N` |
+| `upgrade` | Checks for and installs a new version | `--check` · `--yes` |
 
-```bash
-git clone https://github.com/Akxan/SpyEyes.git && \
-cd SpyEyes && \
-python3 -m venv .venv && \
-source .venv/bin/activate && \
-pip install -r requirements.txt && \
-python3 -m spyeyes
-```
-
-### Try it instantly
-
-```bash
-# Look up Google DNS
-python3 -m spyeyes ip 8.8.8.8
-
-# Show your public IP
-python3 -m spyeyes myip
-
-# Parse a phone number
-python3 -m spyeyes phone +12025550100
-
-# Scan a username
-python3 -m spyeyes user torvalds
-
-# Domain registration + hosting / DNS / mail providers
-python3 -m spyeyes whois example.com
-
-# MX records
-python3 -m spyeyes mx gmail.com
-
-# Email validation
-python3 -m spyeyes email someone@gmail.com
-
-# Subdomain enumeration
-python3 -m spyeyes subdomain example.com                                     # 6 sources passive + DNS + HTTP probe + JS extract (default all on)
-python3 -m spyeyes subdomain example.com --bruteforce                        # add built-in 220-word dict bruteforce
-SPYEYES_DNS_WORDLIST=~/all.txt spyeyes subdomain example.com --bruteforce    # custom big wordlist
-python3 -m spyeyes subdomain example.com --alive-only --save report.html     # only alive subs (cleaner report)
-python3 -m spyeyes subdomain example.com --no-js-extract --no-probe          # passive only, fastest
-python3 -m spyeyes subdomain example.com --max-hosts 20000                  # very large domains (default: verify up to 5000 candidates)
-python3 -m spyeyes subdomain example.com --json | jq '.subdomains[] | select(.alive)'
-
-# Batch domain scan
-python3 -m spyeyes subdomain --batch domains.txt --batch-save-dir reports/ --alive-only
-# domains.txt: one domain per line; # comments + blank lines skipped; per-domain HTML report
-
-# Diff mode — OSINT continuous monitoring
-python3 -m spyeyes subdomain example.com --json > monday.json
-python3 -m spyeyes subdomain example.com --json > friday.json   # rescan days later
-python3 -m spyeyes diff monday.json friday.json --save diff.html   # added / removed / changed subdomains
-
-# Domain email harvest (6 sources concurrent, all free)
-python3 -m spyeyes domain-emails example.com           # crt.sh + WHOIS + Bing + DDG + Wayback + GitHub all concurrent
-python3 -m spyeyes domain-emails example.com --guess "John Doe,Jane Smith"   # + pattern generation
-python3 -m spyeyes domain-emails example.com --no-crawl   # 6 passive sources only, fastest
-
-# Investigate (one domain → consolidated multi-source dossier)
-python3 -m spyeyes investigate example.com --save dossier.html   # whois + mx + subdomains + emails concurrently, then IP / username pivots
-python3 -m spyeyes investigate example.com --depth 0             # 4 atomic tasks only, no pivots (faster)
-
-# Check for / install updates
-python3 -m spyeyes upgrade --check     # check only
-python3 -m spyeyes upgrade --yes       # upgrade without prompting (source installs only get the git pull hint)
-
-# Query history (~/.spyeyes/history.jsonl, disable with SPYEYES_NO_HISTORY=1)
-python3 -m spyeyes history --search torvalds
-
-# JSON + save
-python3 -m spyeyes ip 8.8.8.8 --json --save results/
-```
-
-### Reports / permutations / recursion
+Every command accepts `--json`, `--save FILE`, `--lang en|zh` and `--no-color`. Run `spyeyes COMMAND --help` for all options.
 
 ```bash
-# 1) 8 report formats — auto-dispatched by --save file extension
-python3 -m spyeyes user torvalds --save report.html       # HTML (styled)
-python3 -m spyeyes user torvalds --save report.pdf        # PDF (needs spyeyes[pdf])
-python3 -m spyeyes user torvalds --save report.xmind      # XMind 8 mind-map
-python3 -m spyeyes user torvalds --save report.graph.html # relationship graph
-python3 -m spyeyes user torvalds --save report.csv        # CSV (injection-protected)
-python3 -m spyeyes user torvalds --save report.txt        # Plain text
-python3 -m spyeyes user torvalds --save report.md         # Markdown
-python3 -m spyeyes user torvalds --save report.json       # JSON
+spyeyes user torvalds --quick
+spyeyes whois example.com example.org --save domains.csv
+spyeyes investigate example.com --save example.com.html
 
-# 2) Reports follow UI language
-python3 -m spyeyes --lang zh user torvalds --save zh.html
-python3 -m spyeyes --lang en user torvalds --save en.html
+# Compare two scans to see what changed
+spyeyes subdomain example.com --json > monday.json
+spyeyes subdomain example.com --json > friday.json
+spyeyes diff monday.json friday.json --save changes.html
 
-# 3) Maigret-style permute (method=all adds _prefix/suffix_)
-python3 -m spyeyes permute "John Doe"                     # strict (default)
-python3 -m spyeyes permute "John Doe" --method all
-python3 -m spyeyes permute "Linus Torvalds" --scan --quick  # permute + auto-scan
+# One report per domain
+spyeyes subdomain --batch domains.txt --batch-save-dir reports/ --alive-only
 
-# 4) Recursive scan
-python3 -m spyeyes user torvalds --recursive --depth 2
-
-# 5) Default 150-thread concurrency, adjustable
-python3 -m spyeyes user torvalds --workers 200
+# Use it in scripts
+spyeyes subdomain example.com --json | jq -r '.subdomains[] | select(.alive) | .host'
 ```
 
----
+## Results you can check
 
-## 📦 Installation
+A scanner that quietly skips things is worse than no scanner, so SpyEyes tells you what it could not do:
 
-### macOS (venv recommended)
+- **Hits are verified.** Each username hit is checked again with a random gibberish name. If the site says the gibberish name exists too, the hit does not count.
+- **"No answer" is not "not found".** Sites that block the request, limit the rate or require a login are counted separately. Well-known ones are listed with a link, so you can look yourself.
+- **Failed sources are named.** If crt.sh is down or a search engine shows a bot check, the result says so, in the terminal and in every report.
+- **Limits are shown.** When a large domain has more candidates than were checked, you see how many were skipped and which option raises the limit.
+
+A match means the username is taken on that site. It does not prove that it is the same person.
+
+## Which tool should I use?
+
+| You need | Use |
+|---|---|
+| One tool for the whole pass — usernames, domains, emails, IPs, phones — with reports in English or Chinese | **SpyEyes** |
+| Username search only, with profile details extracted from each site | [Maigret](https://github.com/soxoj/maigret) |
+| A small, widely packaged username checker | [Sherlock](https://github.com/sherlock-project/sherlock) |
+| Subdomains only, from many commercial sources | [Subfinder](https://github.com/projectdiscovery/subfinder) (SpyEyes uses it too, if it is installed) |
+| Email harvesting through paid APIs | [theHarvester](https://github.com/laramies/theHarvester) |
+| Which sites an email address is registered on | [holehe](https://github.com/megadose/holehe) |
+
+## Installation
+
+SpyEyes needs Python 3.10 or newer. The simplest way is [pipx](https://pipx.pypa.io/), which keeps it apart from your other Python packages:
 
 ```bash
-brew install python3 git
-git clone https://github.com/Akxan/SpyEyes.git
-cd SpyEyes
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pipx install git+https://github.com/Akxan/SpyEyes.git
+pipx inject spyeyes reportlab      # optional: PDF reports
+spyeyes
 ```
 
-### Linux (Debian/Ubuntu)
+<details>
+<summary><b>macOS</b></summary>
 
 ```bash
-sudo apt-get install git python3 python3-pip python3-venv
-git clone https://github.com/Akxan/SpyEyes.git
-cd SpyEyes
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+brew install pipx && pipx ensurepath
+pipx install git+https://github.com/Akxan/SpyEyes.git
 ```
+</details>
 
-### Termux (Android)
+<details>
+<summary><b>Linux (Debian / Ubuntu)</b></summary>
+
+```bash
+sudo apt install pipx git && pipx ensurepath
+pipx install git+https://github.com/Akxan/SpyEyes.git
+```
+</details>
+
+<details>
+<summary><b>Windows</b></summary>
+
+Install Python 3 from [python.org](https://www.python.org/downloads/) (tick "Add to PATH") and [Git](https://git-scm.com/downloads/win), then in PowerShell:
+
+```powershell
+py -m pip install --user pipx
+py -m pipx ensurepath
+# open a new window
+pipx install git+https://github.com/Akxan/SpyEyes.git
+```
+</details>
+
+<details>
+<summary><b>Termux (Android)</b></summary>
 
 ```bash
 pkg install git python
+pip install git+https://github.com/Akxan/SpyEyes.git
+```
+</details>
+
+<details>
+<summary><b>From source</b></summary>
+
+```bash
 git clone https://github.com/Akxan/SpyEyes.git
 cd SpyEyes
-pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[pdf]"
+spyeyes                                              # or: python -m spyeyes
 ```
+</details>
 
-### Windows
+To upgrade, run `spyeyes upgrade`. It recognizes pip and pipx installs, and asks before changing a Homebrew or system Python. For a source checkout, use `git pull`.
 
-```powershell
-# Install Python 3 from python.org, check "Add to PATH"
-git clone https://github.com/Akxan/SpyEyes.git
-cd SpyEyes
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-```
+## Usage
 
-### Register the `spyeyes` command (optional)
+### Interactive menu
 
-```bash
-# Editable install inside the source checkout (then run `spyeyes` from anywhere; upgrade with git pull && pip install -e .)
-pip install -e .
-
-# Or install straight from GitHub without cloning (then `spyeyes upgrade` can upgrade it for you)
-pipx install git+https://github.com/Akxan/SpyEyes.git
-# PDF reports need reportlab: pip install -e ".[pdf]" inside the checkout (or simply pip install reportlab)
-```
-
----
-
-## 🔑 API keys (optional, free)
-
-SpyEyes works out of the box with free sources and no keys. Optional keys go in `~/.spyeyes/env` (one `KEY=VALUE` per line, auto-loaded at startup; variables already exported in your shell win):
-
-```bash
-mkdir -p ~/.spyeyes
-cat > ~/.spyeyes/env << 'EOF'
-SPYEYES_OTX_API_KEY=your_otx_key
-SPYEYES_CERTSPOTTER_API_KEY=your_certspotter_key
-PDCP_API_KEY=your_pdcp_key
-SPYEYES_GITHUB_TOKEN=ghp_your_token
-# SPYEYES_PHONE_API_KEY=numverify:your_key
-# SPYEYES_DNS_WORDLIST=/path/to/all.txt
-# SPYEYES_REPORTS_DIR=/var/log/spyeyes
-# SPYEYES_NO_UPDATE_CHECK=1
-# SPYEYES_NO_HISTORY=1
-EOF
-chmod 600 ~/.spyeyes/env
-```
-
-| Key | Purpose |
-|---|---|
-| `SPYEYES_OTX_API_KEY` | AlienVault OTX (subdomain passive DNS) — higher quota |
-| `SPYEYES_CERTSPOTTER_API_KEY` | SSLMate CertSpotter (CT logs) — higher quota |
-| `PDCP_API_KEY` | ProjectDiscovery key, read by the optional `subfinder` binary |
-| `SPYEYES_GITHUB_TOKEN` | GitHub commit-email search (domain-emails) — higher rate limit |
-| `SPYEYES_PHONE_API_KEY` | `numverify:KEY` enables realtime phone carrier lookup |
-| `SPYEYES_DNS_WORDLIST` | Custom wordlist for `subdomain --bruteforce` (`SPYEYES_BRUTEFORCE=1` = always bruteforce) |
-| `SPYEYES_REPORTS_DIR` | Fixed interactive report dir (default: `<repo>/Downloads/` for source installs, `~/Downloads/spyeyes/` for pip/pipx) |
-| `SPYEYES_NO_UPDATE_CHECK` | `1` disables the 24h-cached GitHub release check |
-| `SPYEYES_NO_HISTORY` | `1` stops writing `~/.spyeyes/history.jsonl` |
-| `SPYEYES_LANG` | Default UI language when no `--lang` / saved config (`zh*` → Chinese, otherwise English) |
-
----
-
-## 📋 Usage
-
-### 1️⃣ Interactive menu mode
-
-```bash
-python3 -m spyeyes
-```
+Run `spyeyes` without arguments:
 
 ```
 [ 1 ] IP Tracker
@@ -418,180 +258,79 @@ python3 -m spyeyes
 [ 11 ] Language / 语言
 [ 12 ] Check & Upgrade SpyEyes
 [ 0 ] Exit
-
-  (In any sub-menu, enter 0 or press Enter to return here)
 ```
 
-> **Menu flow**:
-> - **First run** (no `~/.spyeyes/config.json`) shows a language picker; the choice is saved
-> - **Startup upgrade prompt**: if a newer release is cached and stdin is a TTY, you're asked `Upgrade now? [Y/n]` before the menu; N goes straight to the menu. On a source install, Y only shows the `git pull && pip install -e .` hint and then continues into the menu
-> - `[4]` Username: pick a strategy (scan as-is / permute + scan / permute only) → scan mode → optional recursion
-> - `[8]` Subdomain: domain → HTTP probe? → DNS bruteforce? → 4 live stages → before saving, asked whether to hide unreachable hosts
-> - `[9]` Domain emails: domain → include alive subdomains? → crawl depth (standard 200 pages / deep 500 / quick 50) → optional name-pattern guessing → optional SMTP verify
-> - `[10]` Investigate: domain → pivot depth (standard with pivots / atomic only)
-> - `[11]` switches zh/en UI instantly and saves it; `[12]` forces a GitHub Releases check and offers a Y/N upgrade
-> - Entering `0` or an empty line at **any** sub-prompt returns to the main menu
+The first run asks for a language. After each result you can save it in one or more formats, by default to `~/Downloads/spyeyes/` (or `Downloads/` inside a source checkout). Enter `0` or an empty line at any question to go back.
 
-### 2️⃣ CLI mode (script-friendly)
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | The query failed, or at least one item of a batch failed |
+| `2` | Wrong arguments or an unreadable file |
+
+`upgrade` also returns `2` when it needs a confirmation but has no terminal, and `130` on Ctrl-C.
+
+### Settings and API keys (optional)
+
+SpyEyes works without any keys. Settings go into `~/.spyeyes/env`, one `KEY=VALUE` per line. Variables exported in your shell win.
 
 ```bash
-# Basic
-python3 -m spyeyes <subcommand> <args> [--json] [--save DIR|FILE] [--no-color] [--lang zh|en] [--no-update-check]
-
-# Pipe with jq
-python3 -m spyeyes ip 8.8.8.8 --json | jq -r '.country'
-
-# Bulk
-for ip in 8.8.8.8 1.1.1.1 9.9.9.9; do
-  python3 -m spyeyes ip "$ip" --json | jq -r '.ip + " -> " + .country'
-done
+mkdir -p ~/.spyeyes
+cat > ~/.spyeyes/env << 'EOF'
+SPYEYES_OTX_API_KEY=your_otx_key
+SPYEYES_GITHUB_TOKEN=ghp_your_token
+EOF
+chmod 600 ~/.spyeyes/env
 ```
 
-**UI language priority**: `--lang` flag > `~/.spyeyes/config.json` > env `SPYEYES_LANG` / `LC_ALL` / `LANG` (a value starting with `zh` → Chinese, anything else → English).
+| Key | Purpose |
+|---|---|
+| `SPYEYES_OTX_API_KEY` | AlienVault OTX: higher quota for subdomains |
+| `SPYEYES_CERTSPOTTER_API_KEY` | CertSpotter: higher quota and more result pages |
+| `SPYEYES_GITHUB_TOKEN` | GitHub: higher rate limit for domain emails |
+| `PDCP_API_KEY` | ProjectDiscovery key, read by `subfinder` if you have it installed |
+| `SPYEYES_PHONE_API_KEY` | `numverify:KEY` looks up the current carrier of a number |
+| `SPYEYES_DNS_WORDLIST` | Your own word list for `subdomain --bruteforce` |
+| `SPYEYES_BRUTEFORCE` | `1` always runs the DNS bruteforce |
+| `SPYEYES_REPORTS_DIR` | Folder for reports saved from the menu |
+| `SPYEYES_LANG` | Default language when none is saved (`zh` or `en`) |
+| `SPYEYES_THEME` | `classic` brings back the bright green colors |
+| `SPYEYES_NO_HISTORY` | `1` stops writing the query history |
+| `SPYEYES_NO_UPDATE_CHECK` | `1` turns off the daily check for a new version |
 
-**Exit codes**: `0` success · `1` query failed (including batch `whois` / `mx` / `subdomain --batch` where any item failed) · `2` usage / argument error. `upgrade` additionally returns `2` without a TTY and without `--yes`, and `130` on Ctrl-C.
+Language priority: `--lang`, then the language saved from the menu, then `SPYEYES_LANG` / `LC_ALL` / `LANG`.
 
-### 3️⃣ Full tutorial (Chinese)
-
-📖 **[TUTORIAL.md](docs/TUTORIAL.md)** — covers every feature in depth (currently Chinese only; English version planned).
-
----
-
-## 📊 Report formats (8 types)
-
-Auto-dispatched by `--save <file>` extension. All formats follow the current UI language (zh/en):
-
-| Format | Suffix | Implementation | Use case |
-|---|---|---|---|
-| **JSON** | `.json` | stdlib | Pipelines, scripts, API integration |
-| **Markdown** | `.md` | stdlib (with injection escaping) | GitHub Issues, notes, wiki |
-| **HTML** | `.html` | stdlib, one self-contained file | Search, filter and sort in any browser; email attachments; phones |
-| **PDF** | `.pdf` | reportlab (optional `[pdf]`) | Formal investigation reports, archive |
-| **TXT** | `.txt` | stdlib | Paste into tickets / IM / email |
-| **CSV** | `.csv` | csv stdlib + Excel-formula injection guard (UTF-8 with BOM so Excel shows Chinese correctly) | Excel / Google Sheets / pandas |
-| **XMind** | `.xmind` | zipfile + xml stdlib | Mind-map (XMind 8 compatible) |
-| **Graph** | `.graph.html` | stdlib, static SVG (works offline) | Who is connected to what: domain → hosts → IPs, emails → accounts |
-
-```bash
-python3 -m spyeyes user torvalds --save report.html
-python3 -m spyeyes user torvalds --save report.xmind
-python3 -m spyeyes user torvalds --save report.graph.html
-```
-
-**Interactive mode**: after picking "Save report", you'll see a `[1] JSON ... [8] Graph` numeric chooser. Default path depends on how SpyEyes was installed (source install → `<project_root>/Downloads/`, pip/brew install → `~/Downloads/spyeyes/`, override with `SPYEYES_REPORTS_DIR=path`). After saving, you'll be asked "Save another format?" — chain multiple format outputs in one session.
-
-> **Security**: HTML / Graph use `_html_escape` against XSS; CSV cells starting with `= + - @ \t \r` are prefixed with `'` to neutralize Excel/Sheets formula injection; HTML and graph pages load no external resources, and their Content-Security-Policy allows only the page's own script to run.
-
-> **Notes**:
-> - `--save DIR/` (trailing slash or existing directory) always writes **JSON** with timestamped names — to pick a format, give a concrete file path like `--save report.html`
-> - `investigate` reports: every format has the full set of sections, `.graph.html` renders the investigation graph (domain → subdomains / MX / emails → IPs / platform accounts), JSON always has the full data
-> - **Report content follows `--lang`** — including CSV column headers (zh outputs `分类,平台,主页地址,状态`). Downstream scripts (pandas/jq) needing stable column names should pin `--lang en` or read JSON instead.
-
----
-
-## 🧪 Tests
-
-```bash
-# Runtime + dev/test deps (pytest / ruff / mypy / bandit), and register the spyeyes command
-pip install -r requirements-dev.txt
-pip install -e .
-
-pytest tests/ -v
-pytest tests/ --cov=spyeyes --cov-report=term-missing
-
-# Lint (same as the CI lint job)
-ruff check .
-mypy spyeyes tools/build_platforms.py --ignore-missing-imports
-bandit -c pyproject.toml -r spyeyes/ tools/ -ll
-```
-
-- ✅ **1,783 tests**, all network access mocked (no real requests)
-- ✅ Pure functions + HTTP mocking + edge cases + SSRF/ReDoS defenses + 8 report formats × 2 languages + en/zh translation key parity
-- ✅ GitHub Actions: Linux × Python 3.10–3.14, macOS / **Windows** × Python 3.10 & 3.14
-- ✅ Dedicated lint job (ruff + mypy + bandit) gates the test matrix
-
----
-
-## 📁 Project Structure
-
-```
-SpyEyes/
-├── spyeyes/                    # Main package
-│   ├── __init__.py             # Main code (all features + i18n + __version__)
-│   ├── __main__.py             # python -m spyeyes entry point
-│   └── data/platforms.json     # 2963-platform database (Maigret + Sherlock + WhatsMyName merged)
-├── README.md                   # English README (you are here)
-├── README.zh-CN.md             # 简体中文 README
-├── CLAUDE.md                   # Architecture conventions / dev notes
-├── pyproject.toml              # Package metadata (version, extras, entry point)
-├── LICENSE                     # Apache 2.0
-├── NOTICE                      # 版权声明
-├── requirements.txt            # Runtime deps
-├── requirements-dev.txt        # Dev/test deps (pytest, ruff, mypy, bandit)
-├── docs/                       # 📚 All documentation
-│   ├── TUTORIAL.md             # Detailed tutorial (Chinese)
-│   ├── CHANGELOG.md            # Version history
-│   ├── CONTRIBUTING.md         # Contribution guide
-│   ├── SECURITY.md             # Security policy
-│   ├── index.md / _config.yml  # GitHub Pages landing page
-│   └── design/                 # Feature design docs
-├── tools/
-│   └── build_platforms.py      # Refresh platform DB (atomic write + retries)
-├── tests/
-│   ├── conftest.py             # autouse fixture (global state isolation)
-│   ├── test_spyeyes.py         # Core tests
-│   ├── test_investigate.py     # Investigate tests
-│   └── test_build_platforms.py # Build tool tests
-├── .github/
-│   ├── workflows/ci.yml        # CI (lint job + multi-OS × multi-Python matrix)
-│   ├── ISSUE_TEMPLATE/         # Issue templates
-│   ├── PULL_REQUEST_TEMPLATE.md
-│   └── dependabot.yml          # Auto dependency updates
-```
-
----
-
-## 🎯 Use Cases
-
-- 🛡 **Enterprise Blue Team / SOC**: analyze suspicious IPs, investigate phishing domains
-- 🎯 **Red Team / Pentest**: rapid info-gathering during recon
-- 🏆 **CTF / OSINT competitions**: quick lookup tool
-- 🕵 **Security research**: bulk IP attribution, domain reputation
-- 📞 **Phone scam identification**: check unknown caller origin and carrier
-- 📧 **Email marketing**: pre-filter mailing lists for valid addresses
-- 🌍 **Personal use**: check VPN exit, audit DNS configs
-
----
-
-## ❓ FAQ
+## FAQ
 
 ### Is SpyEyes free? Do I need API keys?
 
-Yes. SpyEyes is free and open source under the Apache-2.0 license, and every command works without any API key. Optional free keys (AlienVault OTX, CertSpotter, GitHub, ProjectDiscovery) only raise rate limits — see [API keys](#-api-keys-optional-free).
+Yes, it is free. SpyEyes is open source under the Apache-2.0 license, and every command works without any API key. Optional free keys (AlienVault OTX, CertSpotter, GitHub, ProjectDiscovery) only raise rate limits — see [Settings and API keys](#settings-and-api-keys-optional).
 
 ### How is SpyEyes different from Sherlock or Maigret?
 
-Sherlock and Maigret are username-search tools. SpyEyes reuses their site lists (merged with WhatsMyName — 2,963 sites in total) and adds subdomain enumeration, domain email harvesting, IP / phone / WHOIS / MX lookups, an `investigate` workflow and 8 report formats in the same CLI. If you only need username search and want the profile details Maigret extracts from each site, use Maigret; if you want one tool for the whole reconnaissance pass, use SpyEyes.
+Sherlock and Maigret are username-search tools. SpyEyes reuses their site lists (merged with WhatsMyName, tested and cleaned up — 2,795 sites in total) and adds subdomain enumeration, domain email harvesting, IP, phone, WHOIS and MX lookups, an `investigate` workflow and 8 report formats in the same command-line tool.
 
 ### How do I find every account that uses a username?
 
 ```bash
-spyeyes user torvalds                 # scan all 2,963 sites (~30 s)
-spyeyes user torvalds --quick         # skip the long tail (~1,400 sites)
+spyeyes user torvalds                 # all 2,795 sites, about 30 seconds
+spyeyes user torvalds --quick         # the 700 best-known sites, about 10 seconds
 spyeyes user torvalds --save r.html   # save an HTML report
 ```
 
 ### How accurate is the username search?
 
-Every hit is re-checked with a random gibberish username. If the site also says the gibberish name "exists" (login walls, soft-404 pages, DNS hijacking), the hit is reported as **unverifiable** and not counted. WAF challenges and rate limits are reported as **blocked** instead of "not found". Login-walled sites such as Instagram, LinkedIn and TikTok cannot be checked reliably without an account, by this or any similar tool.
+Every hit is checked again with a random gibberish username. Sites that say the gibberish name exists are not counted. Sites that block the request, limit the rate or require a login are reported as "no answer" rather than "not found", and well-known ones are listed with a link. Login-walled sites such as Instagram, LinkedIn and TikTok cannot be checked reliably without an account, by this or any similar tool.
 
-### How do I enumerate the subdomains of a domain?
+### How do I find the subdomains of a domain?
 
 ```bash
 spyeyes subdomain example.com --alive-only
 ```
 
-Six passive sources (crt.sh, CertSpotter, HackerTarget, AlienVault OTX, Wayback Machine, optional subfinder) run concurrently, followed by DNS validation and an HTTP probe. Add `--bruteforce` for a DNS dictionary pass.
+Six passive sources run at the same time, followed by DNS validation and an HTTP probe. Add `--bruteforce` for a dictionary pass. No tool can find every subdomain: names that never appeared in a certificate, an archive or a DNS database stay hidden.
 
 ### How do I find the email addresses of a domain?
 
@@ -599,87 +338,45 @@ Six passive sources (crt.sh, CertSpotter, HackerTarget, AlienVault OTX, Wayback 
 spyeyes domain-emails example.com
 ```
 
-It queries crt.sh, WHOIS, Bing, DuckDuckGo, the Wayback Machine and GitHub, then crawls the site itself. `--guess "John Doe"` adds name-pattern candidates.
+It queries crt.sh, WHOIS, Bing, DuckDuckGo, the Wayback Machine and GitHub, then reads the site itself. It finds addresses that were published somewhere, not every mailbox that exists. `--guess "John Doe"` adds likely addresses for a name.
+
+### Why does `myip` show two addresses?
+
+Because a proxy or VPN is on. One is the address websites see, the other is your real one. To find the real one, SpyEyes asks ipwho.is and a public STUN server directly, outside the proxy. `spyeyes myip --no-direct` turns that off.
 
 ### Does SpyEyes support Chinese? 支持中文吗?
 
-Yes — the interface, error messages and reports are fully bilingual. Use `--lang zh` or `--lang en`. 中文文档见 [README.zh-CN.md](README.zh-CN.md)。
+Yes. The interface, error messages and reports are available in English and Simplified Chinese. Use `--lang zh` or `--lang en`. 中文文档见 [README.zh-CN.md](README.zh-CN.md)。
 
 ### Is it legal to use SpyEyes?
 
-SpyEyes only queries publicly available sources. Use it for your own assets, authorized penetration tests, research and education; you are responsible for complying with local law — see the **Disclaimer** section below.
+SpyEyes only queries publicly available sources. Use it on your own assets, in authorized security tests, and for research or education. You are responsible for complying with local law — see the [disclaimer](#disclaimer).
 
----
+## Development
 
-## 📈 Star History
+```bash
+pip install -r requirements-dev.txt && pip install -e .
+pytest tests/                                                    # 2,033 tests, no real network access
+ruff check . && mypy spyeyes tools/build_platforms.py --ignore-missing-imports
+```
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Akxan/SpyEyes&type=Date)](https://star-history.com/#Akxan/SpyEyes&Date)
+CI runs on Linux with Python 3.10–3.14, and on macOS and Windows with Python 3.10 and 3.14. All of the program lives in [`spyeyes/__init__.py`](spyeyes/__init__.py), and the site list in [`spyeyes/data/platforms.json`](spyeyes/data/platforms.json).
 
----
+Pull requests, issues and stars are welcome. Start with [CONTRIBUTING.md](docs/CONTRIBUTING.md). Please report security problems privately, as described in [SECURITY.md](docs/SECURITY.md), which also lists what SpyEyes stores and sends.
 
-## 🤝 Contributing
+[![Star history of Akxan/SpyEyes](https://api.star-history.com/svg?repos=Akxan/SpyEyes&type=Date)](https://star-history.com/#Akxan/SpyEyes&Date)
 
-PRs, Issues, and Stars all welcome!
+## License and credits
 
-Read [CONTRIBUTING.md](docs/CONTRIBUTING.md) for development workflow and code conventions.
+[Apache License 2.0](LICENSE), see [NOTICE](NOTICE). The site list is derived from [Maigret](https://github.com/soxoj/maigret) (MIT), [Sherlock](https://github.com/sherlock-project/sherlock) (MIT) and [WhatsMyName](https://github.com/WebBreacher/WhatsMyName) (CC BY-SA 4.0, © Micah Hoffman). Those parts stay under their own licenses, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-<a href="https://github.com/Akxan/SpyEyes/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Akxan/SpyEyes" />
-</a>
+SpyEyes also relies on [libphonenumber](https://github.com/google/libphonenumber) for phone numbers, [ipwho.is](https://ipwho.is/) for IP locations and [ipify](https://www.ipify.org/) for the public IP.
 
----
+## Disclaimer
 
-## 🔒 Security
+SpyEyes is for legitimate security research, self-audits, CTFs and education.
 
-Found a security issue? Please report responsibly via [SECURITY.md](docs/SECURITY.md) — do not open public issues for security bugs.
+- **Do not** use it to track, harass or dox people, to scan networks without permission, or to sell personal data.
+- **Do** use it on your own assets, in authorized tests, and for information that is fully public.
 
----
-
-## 📄 License
-
-[**Apache License 2.0**](LICENSE) — free for personal and commercial use, with explicit patent grant and trademark protection. See [NOTICE](NOTICE) for required attribution. The bundled site database is derived from Maigret (MIT), Sherlock (MIT) and WhatsMyName (CC BY-SA 4.0); those portions remain under their own licenses — see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
----
-
-## 🙏 Acknowledgments
-
-- 🌟 **[Maigret](https://github.com/soxoj/maigret)** (MIT), **[Sherlock](https://github.com/sherlock-project/sherlock)** (MIT) and **[WhatsMyName](https://github.com/WebBreacher/WhatsMyName)** (CC BY-SA 4.0, © Micah Hoffman) — the username site database in `spyeyes/data/platforms.json` is derived from these three projects; those portions remain under their original licenses (see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md))
-- 🌟 **[Google libphonenumber](https://github.com/google/libphonenumber)** — industry-standard phone number library
-- 🌟 **[ipwho.is](https://ipwho.is/)** — free, stable, info-rich IP geolocation API
-- 🌟 **[ipify.org](https://www.ipify.org/)** — clean public IP lookup service
-- 🌟 All open-source security tool contributors ❤️
-
----
-
-## ⚠️ Disclaimer
-
-This tool is for **legitimate security research, self-audit, CTF, and educational purposes only**.
-
-❌ **Prohibited uses**:
-- Tracking, harassing, or doxing individuals
-- Unauthorized network scanning or intrusion
-- Commercial use of harvested personal data
-
-✅ **Permitted uses**:
-- Self-audit of your own assets
-- Authorized penetration testing
-- Lookup of fully public information
-- Education, research, open-source contribution
-
-Users assume all legal responsibility. See [TUTORIAL.md - Legal Notice](docs/TUTORIAL.md#法律与道德提醒) for details.
-
----
-
-## 🔍 Keywords
-
-`OSINT` `information-gathering` `IP-tracker` `phone-tracker` `username-search` `WHOIS` `MX-records` `email-verification` `subdomain-enumeration` `subdomain-finder` `email-harvester` `domain-emails` `crtsh` `certspotter` `certificate-transparency` `cybersecurity` `pentest` `CTF` `red-team` `blue-team` `Python OSINT` `Chinese OSINT toolkit` `osint-tool` `ip-tracker` `phone-tracker` `username-search` `whois-lookup` `dns-lookup` `email-verification` `reconnaissance` `editorial-reports`
-
----
-
-<div align="center">
-
-**If this project helps you, please ⭐ star it to support development!**
-
-[⬆ Back to top](#-spyeyes)
-
-</div>
+You are responsible for how you use it.

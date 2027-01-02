@@ -113,6 +113,9 @@ a:hover { color: var(--accent-strong); }
 .cards p { margin: 0; color: var(--muted); font-size: 0.96rem; }
 .cards code { font-size: 0.86em; }
 
+.shot { margin: 28px 0 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.shot figcaption { margin-top: 8px; color: var(--muted); font-size: .9em; }
 .callout { margin: 24px 0; padding: 18px 22px; background: var(--accent-soft); border-left: 4px solid var(--accent); border-radius: 0 var(--radius) var(--radius) 0; }
 .callout p { margin: 0; }
 .callout p + p { margin-top: 8px; }

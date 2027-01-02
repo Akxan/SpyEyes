@@ -1,0 +1,1166 @@
+{
+  "domain": "python.org",
+  "sources": {
+    "otx": 95,
+    "hackertarget": 51,
+    "certspotter": 51,
+    "crtsh": 74,
+    "subfinder": 282,
+    "wayback": 2
+  },
+  "wildcard_suspect": false,
+  "subdomains": [
+    {
+      "host": "africa.python.org",
+      "alive": true,
+      "a": [
+        "116.202.118.106"
+      ],
+      "aaaa": [
+        "2a01:4f8:231:4626::2"
+      ],
+      "cname": "s22.wservices.ch",
+      "http_status": 502,
+      "title": "502 Bad Gateway",
+      "scheme": "https"
+    },
+    {
+      "host": "analytics.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "Python Infra Analytics — PSF",
+      "scheme": "https"
+    },
+    {
+      "host": "api.wiki.python.org",
+      "alive": true,
+      "a": [
+        "18.116.190.219",
+        "3.12.64.200",
+        "3.18.141.235"
+      ],
+      "aaaa": [],
+      "cname": "coffee-wiki-wiki-oauth-app-web.ingress.us-east-2.psfhosted.computer → ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com",
+      "http_status": 404,
+      "title": null,
+      "scheme": "https"
+    },
+    {
+      "host": "blog-cn.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider CN",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-de.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider DE",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-es.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider ES",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-fr.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider FR",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-ja.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider JA",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-ko.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider KO",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-pt.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider PT",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-ro.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider RO",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-ru.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 200,
+      "title": "Python Insider RU",
+      "scheme": "http"
+    },
+    {
+      "host": "blog-tw.python.org",
+      "alive": true,
+      "a": [
+        "142.250.75.147"
+      ],
+      "aaaa": [
+        "2a00:1450:4028:806::2013"
+      ],
+      "cname": "ghs46.google.com",
+      "http_status": 404,
+      "title": "Error 404 (Not Found)!!1",
+      "scheme": "http"
+    },
+    {
+      "host": "blog.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "python.github.io",
+      "http_status": 200,
+      "title": "Python Insider",
+      "scheme": "https"
+    },
+    {
+      "host": "blurb-it.python.org",
+      "alive": true,
+      "a": [
+        "18.116.190.219",
+        "3.12.64.200",
+        "3.18.141.235"
+      ],
+      "aaaa": [],
+      "cname": "python-blurb-it-blurb-it-c1b03c35-web.psfhosted.net → ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com",
+      "http_status": 200,
+      "title": "📜🤖 Blurb It!",
+      "scheme": "https"
+    },
+    {
+      "host": "bugs.python.org",
+      "alive": true,
+      "a": [
+        "45.55.99.191"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 200,
+      "title": "List of issues - Python tracker",
+      "scheme": "https"
+    },
+    {
+      "host": "buildbot.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [
+        "2604:a880:800:10::92a:1001",
+        "2604:a880:800:10::f7d:7001"
+      ],
+      "cname": "lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Buildbot",
+      "scheme": "https"
+    },
+    {
+      "host": "calendario.es.python.org",
+      "alive": true,
+      "a": [
+        "116.202.237.104"
+      ],
+      "aaaa": [
+        "2a01:4f8:241:502a:10:200:0:10"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "Eventos Python en España | Eventos Python en España",
+      "scheme": "https"
+    },
+    {
+      "host": "chat.uk.python.org",
+      "alive": true,
+      "a": [
+        "35.179.56.184"
+      ],
+      "aaaa": [
+        "2a05:d01c:5da:9900:d811:96df:3fc2:1c25"
+      ],
+      "cname": "ukpa.riot.im → k8s-core-coreingr-94929f85db-54fe34d134b32768.elb.eu-west-2.amazonaws.com",
+      "http_status": 404,
+      "title": "404 Not Found",
+      "scheme": "http"
+    },
+    {
+      "host": "cheeseshop.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "PyPI · The Python Package Index",
+      "scheme": "https"
+    },
+    {
+      "host": "cla.python.org",
+      "alive": true,
+      "a": [
+        "18.116.190.219",
+        "3.12.64.200",
+        "3.18.141.235"
+      ],
+      "aaaa": [],
+      "cname": "clabot.ingress.us-east-2.psfhosted.computer → ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com",
+      "http_status": 200,
+      "title": "",
+      "scheme": "https"
+    },
+    {
+      "host": "community.uk.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 200,
+      "title": "UK Python Association",
+      "scheme": "https"
+    },
+    {
+      "host": "comunidad.es.python.org",
+      "alive": true,
+      "a": [
+        "185.195.96.31"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 200,
+      "title": "Python España",
+      "scheme": "https"
+    },
+    {
+      "host": "comunidades.es.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "python-spain.github.io",
+      "http_status": 200,
+      "title": "Comunidades PythonES PoC",
+      "scheme": "https"
+    },
+    {
+      "host": "console.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 403,
+      "title": null,
+      "scheme": "https"
+    },
+    {
+      "host": "devguide.python.org",
+      "alive": true,
+      "a": [
+        "104.16.253.120",
+        "104.16.254.120"
+      ],
+      "aaaa": [
+        "2606:4700::6810:fd78",
+        "2606:4700::6810:fe78"
+      ],
+      "cname": "readthedocs.io",
+      "http_status": 200,
+      "title": "Python Developer’s Guide",
+      "scheme": "https"
+    },
+    {
+      "host": "dinsdale.python.org",
+      "alive": true,
+      "a": [
+        "82.94.164.162"
+      ],
+      "aaaa": [
+        "2001:888:2000:d::a2"
+      ],
+      "cname": null,
+      "http_status": null,
+      "title": null,
+      "scheme": null
+    },
+    {
+      "host": "discuss.python.org",
+      "alive": true,
+      "a": [
+        "184.105.99.75"
+      ],
+      "aaaa": [
+        "2602:fd3f:3:ff02::4b"
+      ],
+      "cname": "python1.hosted-by-discourse.com",
+      "http_status": 200,
+      "title": "Discussions on Python.org",
+      "scheme": "https"
+    },
+    {
+      "host": "diversity.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "psf.github.io",
+      "http_status": 200,
+      "title": "Building a Python Community Where Everyone Belongs — Python Diversity & Inclusion Workgroup",
+      "scheme": "https"
+    },
+    {
+      "host": "doc.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "Python 3.15.3 documentation",
+      "scheme": "https"
+    },
+    {
+      "host": "docs.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "Python 3.15.3 documentation",
+      "scheme": "https"
+    },
+    {
+      "host": "documentos-asociacion.es.python.org",
+      "alive": true,
+      "a": [
+        "116.202.237.104"
+      ],
+      "aaaa": [
+        "2a01:4f8:241:502a:10:200:0:10"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "Documentación de la Asociación Python España — Documentación de la Asociación Python España",
+      "scheme": "https"
+    },
+    {
+      "host": "donate.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "psf.github.io",
+      "http_status": 200,
+      "title": "PSF Fundraiser campaign for 2026",
+      "scheme": "https"
+    },
+    {
+      "host": "downloads.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": null,
+      "scheme": "https"
+    },
+    {
+      "host": "education.python.org",
+      "alive": true,
+      "a": [
+        "15.197.246.237",
+        "3.33.193.101",
+        "52.223.46.195",
+        "99.83.183.127"
+      ],
+      "aaaa": [],
+      "cname": "desolate-laurel-pfbo73zvavjs5gdidi59tus8.herokudns.com",
+      "http_status": null,
+      "title": null,
+      "scheme": null
+    },
+    {
+      "host": "es.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 200,
+      "title": null,
+      "scheme": "https"
+    },
+    {
+      "host": "front.python.org",
+      "alive": true,
+      "a": [
+        "140.211.10.69"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": null,
+      "title": null,
+      "scheme": null
+    },
+    {
+      "host": "hacktoberfest.es.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "python-spain.github.io",
+      "http_status": 200,
+      "title": "HacktoberfestES | Octubre 2020",
+      "scheme": "https"
+    },
+    {
+      "host": "hg.es.python.org",
+      "alive": true,
+      "a": [
+        "116.202.237.104"
+      ],
+      "aaaa": [
+        "2a01:4f8:241:502a:10:200:0:10"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "NO BOTS",
+      "scheme": "https"
+    },
+    {
+      "host": "hg.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Index of /",
+      "scheme": "https"
+    },
+    {
+      "host": "jobs.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Python Job Board | Python.org",
+      "scheme": "https"
+    },
+    {
+      "host": "legacy.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Python Programming Language – Legacy Website",
+      "scheme": "https"
+    },
+    {
+      "host": "lists.es.python.org",
+      "alive": true,
+      "a": [
+        "116.202.237.104"
+      ],
+      "aaaa": [
+        "2a01:4f8:241:502a:10:200:0:10"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "lists.es.python.org Mailing Lists",
+      "scheme": "https"
+    },
+    {
+      "host": "mail.python.org",
+      "alive": true,
+      "a": [
+        "188.166.95.178"
+      ],
+      "aaaa": [
+        "2a03:b0c0:2:d0::71:1"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "Mailman 3 List Index - python.org",
+      "scheme": "https"
+    },
+    {
+      "host": "membership.uk.python.org",
+      "alive": true,
+      "a": [
+        "52.56.203.177"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 404,
+      "title": "App Not Found",
+      "scheme": "https"
+    },
+    {
+      "host": "memory.python.org",
+      "alive": true,
+      "a": [
+        "18.116.190.219",
+        "3.12.64.200",
+        "3.18.141.235"
+      ],
+      "aaaa": [],
+      "cname": "python-memory-frontend-web-frontend.us-east-2.psfhosted.computer → ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com",
+      "http_status": 200,
+      "title": "CPython Memory Insights",
+      "scheme": "https"
+    },
+    {
+      "host": "openbadges.es.python.org",
+      "alive": true,
+      "a": [
+        "116.202.237.104"
+      ],
+      "aaaa": [
+        "2a01:4f8:241:502a:10:200:0:10"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "index | OpenBadges de Python España",
+      "scheme": "https"
+    },
+    {
+      "host": "packages.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "PyPI Package and Documentation Storage",
+      "scheme": "https"
+    },
+    {
+      "host": "packaging.python.org",
+      "alive": true,
+      "a": [
+        "104.16.253.120",
+        "104.16.254.120"
+      ],
+      "aaaa": [
+        "2606:4700::6810:fd78",
+        "2606:4700::6810:fe78"
+      ],
+      "cname": "readthedocs.io",
+      "http_status": 200,
+      "title": "Python Packaging User Guide",
+      "scheme": "https"
+    },
+    {
+      "host": "peps.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "python.map.fastly.net",
+      "http_status": 200,
+      "title": "PEP 0 – Index of Python Enhancement Proposals (PEPs) | peps.python.org",
+      "scheme": "https"
+    },
+    {
+      "host": "pl.python.org",
+      "alive": true,
+      "a": [
+        "57.128.173.223"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 200,
+      "title": "Python w Polsce",
+      "scheme": "https"
+    },
+    {
+      "host": "planet.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Planet Python",
+      "scheme": "https"
+    },
+    {
+      "host": "policies.python.org",
+      "alive": true,
+      "a": [
+        "104.16.253.120",
+        "104.16.254.120"
+      ],
+      "aaaa": [
+        "2606:4700::6810:fd78",
+        "2606:4700::6810:fe78"
+      ],
+      "cname": "readthedocs.io",
+      "http_status": 200,
+      "title": "About - Python Software Foundation Policies",
+      "scheme": "https"
+    },
+    {
+      "host": "pycon-archive.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "pycon.github.io",
+      "http_status": 200,
+      "title": "PyCon Historical Archive | pycon-archive",
+      "scheme": "https"
+    },
+    {
+      "host": "pypi.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "PyPI · The Python Package Index",
+      "scheme": "https"
+    },
+    {
+      "host": "python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": null,
+      "http_status": 200,
+      "title": "Welcome to Python.org",
+      "scheme": "https"
+    },
+    {
+      "host": "speed.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [
+        "2604:a880:800:10::92a:1001",
+        "2604:a880:800:10::f7d:7001"
+      ],
+      "cname": "lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Python Speed Center",
+      "scheme": "https"
+    },
+    {
+      "host": "status.python.org",
+      "alive": true,
+      "a": [
+        "52.85.110.106",
+        "52.85.110.56",
+        "52.85.110.6",
+        "52.85.110.82"
+      ],
+      "aaaa": [],
+      "cname": "2p66nmmycsj3.stspg-customer.com",
+      "http_status": 405,
+      "title": "Human Verification",
+      "scheme": "https"
+    },
+    {
+      "host": "svn.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [],
+      "cname": "star.map.nyc1.psf.io → map-lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": "Collection of Repositories",
+      "scheme": "https"
+    },
+    {
+      "host": "test.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "Welcome to Python.org",
+      "scheme": "https"
+    },
+    {
+      "host": "testpypi.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "TestPyPI · The Python Package Index",
+      "scheme": "https"
+    },
+    {
+      "host": "translations.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "python-docs-translations.github.io",
+      "http_status": 200,
+      "title": "Python Docs Translation Dashboard",
+      "scheme": "https"
+    },
+    {
+      "host": "typing.python.org",
+      "alive": true,
+      "a": [
+        "104.16.253.120",
+        "104.16.254.120"
+      ],
+      "aaaa": [
+        "2606:4700::6810:fd78",
+        "2606:4700::6810:fe78"
+      ],
+      "cname": "readthedocs.io",
+      "http_status": 200,
+      "title": "Static Typing with Python — typing documentation",
+      "scheme": "https"
+    },
+    {
+      "host": "tzdata.python.org",
+      "alive": true,
+      "a": [
+        "104.16.253.120",
+        "104.16.254.120"
+      ],
+      "aaaa": [
+        "2606:4700::6810:fd78",
+        "2606:4700::6810:fe78"
+      ],
+      "cname": "readthedocs.io",
+      "http_status": 200,
+      "title": "tzdata documentation",
+      "scheme": "https"
+    },
+    {
+      "host": "uk.python.org",
+      "alive": true,
+      "a": [
+        "104.198.14.52"
+      ],
+      "aaaa": [],
+      "cname": null,
+      "http_status": 200,
+      "title": "The UK Python Association | The UK Python Association is a Charitable Incorporated Organisation (Registered Charity 1173",
+      "scheme": "https"
+    },
+    {
+      "host": "ukpatl.uk.python.org",
+      "alive": true,
+      "a": [
+        "35.157.26.135",
+        "63.176.8.218"
+      ],
+      "aaaa": [
+        "2a05:d014:58f:6200::258",
+        "2a05:d014:58f:6200::259"
+      ],
+      "cname": "glistening-kashata-2a8d56.netlify.app",
+      "http_status": 200,
+      "title": "UKPA Trading Ltd. | UKPA Trading Ltd. is a limited company (12254310) registered in England and Wales.",
+      "scheme": "https"
+    },
+    {
+      "host": "warehouse-staging.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "TestPyPI · The Python Package Index",
+      "scheme": "https"
+    },
+    {
+      "host": "warehouse.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "PyPI · The Python Package Index",
+      "scheme": "https"
+    },
+    {
+      "host": "wiki-archive.python.org",
+      "alive": true,
+      "a": [
+        "159.89.245.108",
+        "167.99.21.118"
+      ],
+      "aaaa": [
+        "2604:a880:800:10::92a:1001",
+        "2604:a880:800:10::f7d:7001"
+      ],
+      "cname": "lb.nyc1.psf.io",
+      "http_status": 200,
+      "title": null,
+      "scheme": "https"
+    },
+    {
+      "host": "wiki.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "psf.github.io",
+      "http_status": 200,
+      "title": "Python Wiki",
+      "scheme": "https"
+    },
+    {
+      "host": "www.es.python.org",
+      "alive": true,
+      "a": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "aaaa": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ],
+      "cname": "python-spain.github.io",
+      "http_status": 200,
+      "title": null,
+      "scheme": "http"
+    },
+    {
+      "host": "www.python.org",
+      "alive": true,
+      "a": [
+        "151.101.0.223",
+        "151.101.128.223",
+        "151.101.192.223",
+        "151.101.64.223"
+      ],
+      "aaaa": [
+        "2a04:4e42:200::223",
+        "2a04:4e42:400::223",
+        "2a04:4e42:600::223",
+        "2a04:4e42::223"
+      ],
+      "cname": "dualstack.python.map.fastly.net",
+      "http_status": 200,
+      "title": "Welcome to Python.org",
+      "scheme": "https"
+    }
+  ],
+  "_stats": {
+    "total": 323,
+    "alive": 72,
+    "probed": 72,
+    "bruteforce_added": 0,
+    "js_extracted": 11,
+    "errors": {},
+    "skipped": {},
+    "truncated": 0,
+    "max_hosts": 5000
+  },
+  "_filtered": {
+    "mode": "alive_only",
+    "hidden": 251,
+    "wildcard_suspect": false
+  }
+}

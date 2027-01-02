@@ -9,7 +9,7 @@
 title: SpyEyes — All-in-One OSINT Toolkit
 tagline: Open-source OSINT CLI in Python
 description: >-
-  Free, open-source OSINT command-line toolkit in Python: username search across 2,963 sites,
+  Free, open-source OSINT command-line toolkit in Python: username search across 2,795 sites,
   subdomain enumeration, domain email harvesting, IP geolocation, phone lookup, WHOIS and MX.
   No API keys required. English / 简体中文.
 lang: en
@@ -22,6 +22,10 @@ plugins:
 twitter:
   card: summary_large_image
 
+# 示例里的 Markdown 报告给人在 GitHub 上看,不需要再转成网页
+exclude:
+  - "examples/*.md"
+
 # 仓库信息
 repository: Akxan/SpyEyes
 
@@ -32,3 +36,8 @@ defaults:
     values:
       layout: default
       image: /assets/social-card.jpg
+  # 示例报告:不进站点地图(它们是给人看效果的,不是要被搜索到的内容)
+  - scope:
+      path: "examples"
+    values:
+      sitemap: false

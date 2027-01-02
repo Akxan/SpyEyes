@@ -40,19 +40,19 @@ SpyEyes 是一个用 Python 编写的命令行 OSINT 工具，作为 Python 包�
 | 功能 | 数据来源 | 是否需要联网 |
 |---|---|---|
 | IP 地址归属查询 | 公开 API：`ipwho.is`（HTTPS，含国家中文名） | 是 |
-| 查看本机出口 IP | 公开 API：`api.ipify.org` | 是 |
+| 查看本机 IP（开代理时含真实 IP） | 公开 API：`api.ipify.org`、`ipwho.is` | 是 |
 | 电话号码解析 | 本地 `phonenumbers` 库（中文运营商/归属地） | 否 |
-| 用户名社交平台扫描 | **2963 个**平台 HTTP 探测（Maigret + Sherlock + WhatsMyName），**150 线程并发 + 内容关键词** | 是 |
+| 用户名扫描 | 向 **2795 个**平台发请求（清单合并自 Maigret、Sherlock、WhatsMyName 并经过实测），150 线程并发 | 是 |
 | 域名注册信息 + 供应商识别 | 各注册局的 RDAP 服务（名单来自 IANA）+ `python-whois`；供应商来自 DNS 记录和 `ipwho.is` | 是 |
 | 域名 MX 记录查询 | `dnspython`，使用系统 DNS 解析 | 是 |
 | 邮箱有效性验证 | 本地正则 + MX 记录检查 | 是 |
-| 子域名枚举（v1.3.0 → v1.6.1） | 6 被动源(crt.sh + CertSpotter + HackerTarget + OTX + Wayback)+ **可选 subfinder 30+ 源** + **DNS 字典爆破** + **JS/HTML body host 提取** + DNS A/AAAA/CNAME + HTTP probe | 是 |
-| 域名邮箱枚举（v1.4.0 → v1.6.0） | **6 源全并发**(crt.sh + WHOIS + Bing SERP + DuckDuckGo + Wayback + GitHub commits)**全免费** + 深度爬虫 + 模式生成 + 可选 SMTP 验证 | 是 |
-| **Diff 模式（v1.5.0）** | 对比两次子域 JSON 扫描结果,挖出新增/消失/变更 | 否(纯本地计算) |
-| **批量域名（v1.5.0）** | `--batch domains.txt` 逐个扫描,可写每域独立报告 | 是 |
-| **综合调查（v1.7.0）** | 一个域名 → WHOIS + MX + 子域名 + 域名邮箱并发,再接力 IP 情报 / 用户名扫描,出整合档案 | 是 |
-| **一键升级（v1.8.2）** | GitHub Releases 版本检查(24h 缓存)+ `spyeyes upgrade` 按安装方式自动升级 | 是 |
-| **查询历史** | `spyeyes history`,读取 `~/.spyeyes/history.jsonl`(只存查询元数据) | 否 |
+| 子域名枚举 | 6 被动源(crt.sh + CertSpotter + HackerTarget + OTX + Wayback)+ **可选 subfinder 30+ 源** + **DNS 字典爆破** + **JS/HTML body host 提取** + DNS A/AAAA/CNAME + HTTP probe | 是 |
+| 域名邮箱枚举 | **6 源全并发**(crt.sh + WHOIS + Bing SERP + DuckDuckGo + Wayback + GitHub commits)**全免费** + 深度爬虫 + 模式生成 + 可选 SMTP 验证 | 是 |
+| 对比两次子域名扫描（`diff`） | 对比两次子域 JSON 扫描结果,找出新增 / 消失 / 有变化的 | 否(纯本地计算) |
+| 批量域名 | `--batch domains.txt` 逐个扫描,可写每域独立报告 | 是 |
+| 综合调查（`investigate`） | 一个域名 → 同时查 WHOIS、MX、子域名、域名邮箱,再查 IP 归属和邮箱用户名,汇成一份报告 | 是 |
+| 一键升级 | GitHub Releases 版本检查(24h 缓存)+ `spyeyes upgrade` 按安装方式自动升级 | 是 |
+| 查询历史 | `spyeyes history`,读取 `~/.spyeyes/history.jsonl`(只存查询元数据) | 否 |
 
 > 所有数据查询均依赖**公开渠道**，工具本身不存储任何个人信息，也不绕过任何访问控制。
 
@@ -324,7 +324,7 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 
 ### ① IP 追踪
 
-**作用**：根据输入的 IP 地址查询地理位置、ISP、ASN、时区等信息。
+**作用**：查询一个 IP 地址在哪里、属于哪个网络、是不是机房 IP。
 
 **操作示范**：
 
@@ -336,42 +336,38 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 **输出示例**：
 
 ```
-============= IP 地址信息 =============
+ ============= IP 地址信息 =============
 
- 目标 IP         : 8.8.8.8
- IP 类型         : IPv4
- 国家            : United States
- 国家代码        : US
- 城市            : Mountain View
- 大洲            : North America
- 地区            : California
- 纬度            : 37.3860517
- 经度            : -122.0838511
- 谷歌地图        : https://www.google.com/maps/@37.3860517,-122.0838511,8z
- 邮编            : 94039
- 国际区号        : 1
- 首都            : Washington D.C.
- 国旗            : 🇺🇸
- ASN             : 15169
- 组织            : Google LLC
- ISP             : Google LLC
- 域名            : google.com
- 时区 ID         : America/Los_Angeles
- 时区缩写        : PDT
- 偏移量          : -25200
- UTC             : -07:00
+ 目标 IP      : 8.8.8.8 (IPv4)
+
+ 位置
+ 国家         : 美国 (United States)
+ 地区         : California
+ 城市         : San Jose
+ 邮编         : 95025
+ 坐标         : 37.3393939, -121.8949553
+ 谷歌地图     : https://www.google.com/maps?q=37.3393939,-121.8949553
+ 时区         : America/Los_Angeles (PST, UTC-08:00)
+ 是否欧盟     : 否
+
+ 网络
+ 组织         : Google LLC
+ ASN          : AS15169
+ 域名         : google.com
+ 用途         : 机房 / 托管服务商
 ```
 
 **说明**：
-- 谷歌地图链接可以直接复制到浏览器查看大致定位
-- IP 归属定位的精度取决于 ISP 上报，**不能精确到具体街道**
-- 国家代码（country_code）通过 v1.0.0 起内置的 `COUNTRY_ZH` 映射表（180+ 国家/地区）转中文显示；城市名仍由 `ipwho.is` 返回的英文为准
+- 位置来自 IP 归属库，通常只准到城市，**不能定位到街道**；不同的库给出的城市也可能不一样
+- 「用途」显示机房 / 托管服务商时，说明这是服务器、VPN 或代理的 IP，不是家庭宽带
+- 内网、本机、运营商级 NAT 等特殊地址（如 `192.168.1.1`）直接在本地说明用途，不会联网查询
+- 国家名会译成中文，地区和城市名沿用数据源的英文
 
 ---
 
 ### ② 查看本机 IP
 
-**作用**：显示你当前公网出口 IP（NAT 之后的对外地址）。
+**作用**：显示网站看到的是哪个 IP。开着代理或 VPN 时，同时显示你的真实 IP。
 
 **操作示范**：
 
@@ -379,49 +375,70 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 请选择功能 : 2
 ```
 
-**输出示例**：
+**输出示例**（开着代理，地址为示例）：
 
 ```
-========== 本机 IP 信息 ==========
+ ========== 本机 IP ==========
 
-[ + ] 你的 IP 地址 : 185.155.61.166
+ 正在使用代理或 VPN:网站看到的是代理的 IP,不是你的真实 IP。
+
+ 网站看到的
+ IP           : 198.51.100.24
+ 位置         : 荷兰 (Netherlands) · Amsterdam
+ 运营商       : Example VPN B.V. (AS64500)
+
+ 你的真实 IP
+ IP           : 203.0.113.58
+ 位置         : 日本 (Japan) · Tokyo
+ 运营商       : Example Broadband (AS64501)
+
+ 这台电脑
+ 局域网地址   : 192.168.1.20
+ 网卡         : en0
+ 代理方式     : VPN / TUN(虚拟网卡)
 ```
 
 **说明**：
-- 这是你被外部世界看到的 IP，和电脑「网络设置」里看到的内网 IP（通常是 `192.168.x.x`）不同
-- 走 VPN 时会显示 VPN 出口 IP
+- **真实 IP 是怎么查到的**：程序绕过代理，从电脑的物理网卡直接询问 `ipwho.is` 和一台公共 STUN 服务器（Cloudflare、Google 或小米）。
+  不想让真实 IP 接触任何外部服务，就加 `--no-direct`：`spyeyes myip --no-direct`
+- **IPv6 泄漏提醒**：如果 IPv6 没有走代理，支持 IPv6 的网站仍然能看到你的真实网络，程序会用黄字提醒
+- 没开代理时只显示一个公网 IP，并说明网站看到的就是真实 IP
+- **识别不出来的情况**：VPN 装在路由器上时，电脑自己不知道流量走了 VPN；有些代理软件会拦下全部直连，这时会写明「没能查出它是不是你的真实 IP」
 
 ---
 
 ### ③ 电话号码追踪
 
-**作用**：用 Google 的 `phonenumbers` 库本地解析电话号码，得到归属地、运营商、时区、号码类型等。
+**作用**：用 Google 的 `phonenumbers` 库在本地解析电话号码：是否有效、归属地、运营商、号码类型、时区。
 
 **操作示范**：
 
 ```
 请选择功能 : 3
-请输入目标电话号码 例如 [+8613800138000] : +8613800138000
+请输入电话号码 例如 [+8613800138000] : +8613800138000
 ```
 
 **输出示例**：
 
 ```
-========== 电话号码信息 ==========
+ ========== 电话号码信息 ==========
 
- 归属地             : 北京市
- 地区代码           : CN
- 时区               : Asia/Shanghai
- 运营商             : 中国移动
- 是否有效号码       : True
- 是否可能号码       : True
- 国际格式           : +86 138 0013 8000
- 移动拨号格式       : 138 0013 8000
- 原始号码           : 13800138000
- E.164 格式         : +8613800138000
- 国家代码           : 86
- 本地号码           : 13800138000
- 号码类型           : 移动电话
+ 这是一个有效的号码
+
+ 号码
+ 国际格式     : +86 138 0013 8000
+ E.164        : +8613800138000
+ 国内拨打     : 138 0013 8000
+ 号码类型     : 移动电话
+
+ 归属
+ 国家         : 中国 (China)
+ 归属地       : 北京市
+ 运营商       : 中国移动
+ 时区         : Asia/Shanghai
+
+ 运营商按号段最初分配给谁来判断，携号转网之后实际可能是另一家。
+ 想查当前实际的运营商，设置 SPYEYES_PHONE_API_KEY=numverify:YOUR_KEY
 ```
 
 **输入格式要点**：
@@ -429,92 +446,106 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 | 输入方式 | 是否可行 | 备注 |
 |---|---|---|
 | `+8613800138000` | ✅ 推荐 | 国际格式，最不易出错 |
-| `13800138000` | ✅ 可行 | 默认区域已设为 `CN`（中国），可省略 `+86` |
-| `+12025550100` | ✅ 可行 | 美国号码，`+1` 国际区号 |
-| `138 0013 8000` | ✅ 可行 | 库会自动忽略空格 |
-| `138-0013-8000` | ✅ 可行 | 横线也会被忽略 |
-| `2025550100`（无 `+1` 也无国家上下文） | ❌ 不行 | 默认区域 `CN`，会被误判;命令行可加 `--region US` 指定默认区域 |
+| `13800138000` | ✅ 可行 | 默认区域是 `CN`（中国），可省略 `+86` |
+| `138 0013 8000`、`138-0013-8000` | ✅ 可行 | 空格和横线会被忽略 |
+| `+12025550100` | ✅ 可行 | 美国号码，`+1` 是国际区号 |
+| `2025550100` | ❌ 不行 | 没有 `+1` 会按中国号码解析；命令行可加 `--region US` |
 
 **说明**：
-- 该功能完全**离线运行**，不会向任何远程服务器发送号码
-- 「归属地」精度只到省/直辖市级别，无法精确到城市
-- 查询虚拟号段（170/171）时，运营商可能显示为空
+- 默认**完全离线**，不会把号码发给任何服务器；只有配置了 `SPYEYES_PHONE_API_KEY` 时才会联网查当前运营商
+- 归属地只到省、直辖市或城市一级
+- 「有效」指号码符合当地的编号规则，不代表有人在用
 
 ---
 
 ### ④ 用户名追踪
 
-**作用**：把你输入的用户名拼到 **2963 个主流社交/技术平台** 的 URL 中并发访问，按区域和主题分组返回命中结果。数据库整合自三大上游：[Maigret](https://github.com/soxoj/maigret) + [Sherlock](https://github.com/sherlock-project/sherlock) + [WhatsMyName](https://github.com/WebBreacher/WhatsMyName)，加上手工 curated 的中文/西语区精选。
+**作用**：在 **2795 个网站**上查同一个用户名有没有人用，按类别列出找到的账号。平台清单合并自 [Maigret](https://github.com/soxoj/maigret)、[Sherlock](https://github.com/sherlock-project/sherlock)、[WhatsMyName](https://github.com/WebBreacher/WhatsMyName)，加上手工挑选的中文圈和西语圈平台，并用真实账号和乱码账号实测过。
 
 **操作示范**：
 
 ```
 请选择功能 : 4
-请输入用户名 : torvalds
+请输入用户名 : octocat
+
+扫描方式：
+  [ 1 ] 直接扫描该用户名
+  [ 2 ] 先生成变形再批量扫描（适合 "John Doe" / "张 三" 找化名）
+  [ 3 ] 仅生成变形列表（不扫描）
+
+扫描模式:
+  [ 1 ] 快速   (700 个知名平台, 约 10 秒)  [推荐]
+  [ 2 ] 完整   (全部 2795 个平台, 约 30 秒)
+  [ 3 ] 只查中文和西语圈 (65 个平台, 约 5 秒)
+  [ 4 ] 只查技术和代码类 (327 个平台, 约 7 秒)
 ```
 
-**输出示例**（默认只显示命中）：
+**输出示例**（`spyeyes user octocat --category code`）：
 
 ```
-========== 用户名扫描结果 ==========
+ ========== 用户名扫描结果 ==========
 
- 共扫描 2963 个平台，命中 317 个：
+ 共扫描 327 个平台，命中 20 个：
+ [ 提示 ] 57 个没有回答(反爬拦截、限流或要求登录)  ·  31 个连不上或出了故障
+ 命中只说明该网站有这个用户名,不代表是同一个人,请点开主页核对。
  （仅显示命中；用 --all 查看未命中）
 
- ┌─ 代码与开发 (26/104) ─
- [ + ] GitHub                         https://github.com/torvalds
- [ + ] GitLab                         https://gitlab.com/torvalds
- [ + ] Bitbucket                      https://bitbucket.org/torvalds
+ ┌─ 代码与开发 (20/327) ─
+ [ + ] GitHub                       https://github.com/octocat
+ [ + ] DEV.to                       https://dev.to/octocat
+ [ + ] LeetCode                     https://leetcode.com/u/octocat/
  ...
 
- ┌─ 中文平台（陆/台/港/星/马） (12/48) ─
- [ + ] CSDN                           https://blog.csdn.net/torvalds
- [ + ] V2EX                           https://v2ex.com/member/torvalds
- [ + ] Dcard 狄卡                     https://www.dcard.tw/@torvalds
- ...
-
- ┌─ 西语圈（西班牙/拉美） (8/33) ─
- [ + ] MercadoLibre AR                https://perfil.mercadolibre.com.ar/torvalds
- [ + ] Wallapop                       https://es.wallapop.com/user/torvalds
+ ┌─ 没有回答的知名平台 (6) ─
+ 这些网站没法自动查出结果，点开链接可以自己看。
+ [ ? ] GitLab                       https://gitlab.com/octocat
+ [ ? ] CodePen                      https://codepen.io/octocat
  ...
 ```
 
-**平台分类（13 大类，2963 总数）**：
+**怎么看结果**：
+
+| 结论 | 含义 |
+|---|---|
+| **命中** `[ + ]` | 这个网站上有这个用户名。每个命中都会再用随机乱码用户名查一次，对乱码也说「存在」的网站不算命中 |
+| **没有回答** `[ ? ]` | 网站拦截了请求、限流或要求登录，所以不知道有没有。其中的知名平台会列出来并附上链接 |
+| **未找到** | 网站明确表示没有这个用户（加 `--all` 才显示） |
+| **连不上或打不开** | 网站超时、关闭或出错 |
+
+- **命中不代表是同一个人**：`john`、`max` 这种常见名字到处都有人用。两成以上的平台都命中时，程序会直接提醒你
+- **需要登录才能看的平台**（Instagram、LinkedIn、TikTok 等）没有账号就无法可靠判断，任何同类工具都一样
+- 结果与你的网络有关：机房 IP、VPN 出口更容易被网站拦截
+
+**平台分类（13 类，共 2795 个）**：
 
 | 类别 | 数量 | 典型平台 |
 |---|---:|---|
-| `code` | 104 | GitHub / GitLab / LeetCode / CodePen ... |
-| `social` | 90 | Twitter / Facebook / Mastodon / Bluesky ... |
-| `forum` | 704 | Reddit / Quora / Disqus + 各国论坛 |
-| `video` | 22 | YouTube / TikTok / Twitch / Vimeo ... |
-| `music` | 20 | SoundCloud / Bandcamp / Last.fm ... |
-| `writing` | 42 | Medium / Substack / 简书 ... |
-| `art` | 57 | DeviantArt / ArtStation / Behance ... |
-| `gaming` | 91 | Steam / Itch.io / Lichess ... |
-| `funding` | 11 | Patreon / Ko-fi / OpenCollective ... |
-| **`chinese`** | **45** | 微博 · 知乎 · CSDN · V2EX · 简书 · Dcard · Mobile01 · 巴哈姆特 · PIXNET · LIHKG · Shopee TW/SG/MY · ... |
-| **`spanish`** | **33** | Wallapop · MercadoLibre AR/MX/BR · Menéame · Taringa · Forocoches · Hispachan · Forosperu · Xataka · ... |
-| **`adult`** | **82** | OnlyFans · Fansly · Chaturbate · Pornhub · XVideos · 等成人/约会/CAM 平台（OSINT 用途独立分类） |
-| `other` | 1662 | Maigret 长尾（小众/地区性）；`--quick` 跳过这一类，只扫其余 ~1301 个 |
+| `forum` | 1118 | 各国论坛、问答社区 |
+| `other` | 476 | 不属于其它类别的网站 |
+| `code` | 327 | GitHub、GitLab、LeetCode、HackerRank |
+| `social` | 326 | X、Telegram、Bluesky、Mastodon、VK |
+| `art` | 126 | DeviantArt、ArtStation、Behance |
+| `gaming` | 120 | Steam、Itch.io、Lichess |
+| `writing` | 84 | Medium、Substack、WordPress |
+| `video` | 50 | YouTube、Twitch、Vimeo |
+| `adult` | 50 | 成人与约会平台，单独分类，方便排除 |
+| `music` | 44 | SoundCloud、Bandcamp、Last.fm |
+| `spanish` | 34 | Wallapop、MercadoLibre、Menéame、Taringa |
+| `chinese` | 31 | 微博、知乎、CSDN、V2EX、Dcard、巴哈姆特 |
+| `funding` | 9 | Patreon、Ko-fi、OpenCollective |
 
-**性能 / 调优**：
+**命令行选项**：
 
-- 默认 **150 线程并发**（v1.2.0 从 100 升级），~20 秒完成 2963 平台全扫描；可用 `--workers N` 调节（1-200），单平台超时 `--timeout`（默认 5 秒）
-- 默认**只显示命中**（不然 2963 行太多）—— CLI 加 `--all` 查看完整报告（含未命中）
-- **三重检测逻辑**：HTTP 200 → 不含 `not_found` 模式（如 "page not found"） → 含 `must_contain` 模式（如平台特征 HTML）
-- **v1.2.0 菜单流程**：进入 `[4]` 后先选策略：
-  - `1` 直接扫描原始用户名
-  - `2` 用户名变形（生成 `johndoe`/`j.doe`/`jd` 等变体）+ 批量扫描 —— 找化名 / 小号利器
-  - `3` 仅生成变形列表（不扫描）
-- 数据库可随时刷新：`python3 tools/build_platforms.py` 自动从三大上游拉最新
+| 选项 | 作用 |
+|---|---|
+| `--quick` | 只扫 700 个知名平台，约 10 秒 |
+| `--category code,social` | 只扫指定类别，用逗号分隔 |
+| `--all` | 连未命中的平台也列出来 |
+| `--recursive`、`--depth N` | 从命中页面里提取关联用户名继续扫（最多 2 层） |
+| `--workers N` | 并发线程数，默认 150，最大 200 |
+| `--timeout T` | 单个平台的超时秒数，默认 5 |
 
-**重要说明**：
-
-> ⚠️ **2963 平台中约 1662 个为 `other` 长尾（主要来自 Maigret）**，许多是小众/地区性站点。命中率因平台而异：
-> - 主流平台（GitHub / Twitter / Reddit）：精度 95%+
-> - 中文/西语精选区域：精度 85%+（手工 curate 过）
-> - Maigret 长尾：精度 70-80%（部分有 must_contain 验证）
-> - 登录墙平台（LinkedIn / Instagram 等）对任何用户名都返回同一个页面,无法判断 —— 命中复查会把它们标为「无法确认」,被拦截的标为「被拦截」,都不计入命中
+**用户名变形**（菜单选 2 或 3，命令行用 `permute`）见[下文](#用户名变形permute-子命令--菜单-423)。
 
 ---
 
@@ -569,7 +600,7 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 
 ### ⑥ 域名 MX 记录
 
-**作用**：查询域名的邮件交换记录，告诉你这个域名的邮件由哪些服务器接收。
+**作用**：查一个域名的邮件由哪些服务器接收，用的是哪家邮件服务。
 
 **操作示范**：
 
@@ -581,9 +612,10 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 **输出示例**：
 
 ```
-========== MX 记录 ==========
+ ========== MX 记录 ==========
 
- 域名       : gmail.com
+ 域名         : gmail.com
+ 邮件供应商   : Google Workspace
 
   优先级    5  →  gmail-smtp-in.l.google.com
   优先级   10  →  alt1.gmail-smtp-in.l.google.com
@@ -594,14 +626,14 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 
 **说明**：
 - 优先级数字**越小越优先**
-- 没有 MX 记录时该域名无法接收邮件
-- 用了 Cloudflare/阿里云 等代理服务时会显示代理 MX
+- 域名明确声明不收邮件时（空 MX 记录，如 `example.com`）会直接说明
+- 命令行可以一次查多个：`spyeyes mx gmail.com qq.com`
 
 ---
 
 ### ⑦ 邮箱有效性检查
 
-**作用**：通过「正则格式校验」+「域名 MX 记录检查」判断邮箱是否可能有效。
+**作用**：检查邮箱格式对不对、它的域名能不能收邮件，以及是公用邮箱、免费邮箱还是一次性邮箱。
 
 **操作示范**：
 
@@ -613,20 +645,21 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 **输出示例**：
 
 ```
-========== 邮箱有效性 ==========
+ ========== 邮箱有效性 ==========
 
- 邮箱           : someone@gmail.com
- 格式合法       : True
- 域名           : gmail.com
- MX 有效        : True
-   → 优先级    5  gmail-smtp-in.l.google.com
-   → ...
+ 格式正确，域名可以收邮件。这个邮箱本身是否存在没有核实。
+
+ 邮箱         : someone@gmail.com
+ 域名         : gmail.com
+ 类型         : 免费邮箱
+ 邮件供应商   : Google Workspace
+  优先级    5  →  gmail-smtp-in.l.google.com
+  ...
 ```
 
 **说明**：
-- **不会真的发邮件验证**，只验证格式 + 邮件服务器可达性
-- 「MX 有效」≠「该邮箱地址存在」，比如 `xxxxxxxxxxxxxxxxxxx@gmail.com` 也会显示「MX 有效」
-- 想真正验证地址存在性需要 SMTP HELO/RCPT 探测，但很多大厂会拒绝
+- **不会发送邮件**，也不会联系对方的邮件服务器，所以不能确定这个邮箱是否存在
+- 「类型」分四种：公用邮箱（`info@`、`support@` 这类，不是个人）、免费邮箱（Gmail、QQ 等）、一次性邮箱、单位或自有域名
 
 ---
 
@@ -658,19 +691,21 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
 
  子域名枚举：example.com
  共发现 8 个 · 活跃 1 个 · 来自 2 个数据源
- 数据源：crtsh=6, hackertarget=2, certspotter=0, otx=0, wayback=0, subfinder=0
+ 数据源：✓ crt.sh: 6 · ✓ HackerTarget: 2 · ○ Cert Spotter: 0 · ○ AlienVault OTX: 0 · ✗ Wayback Machine (连不上或超时) · – subfinder (未安装)
 
  ┌─ 活跃子域 (1) ─
- [ + ] example.com                         104.20.23.154, 172.66.147.243   HTTP 200  Example Domain
+ [ + ] example.com  104.20.23.154 (+3)  HTTP 200  Example Domain
 
  ┌─ 不可达 / 未解析子域 (7) ─
- [ - ] dev.example.com
- [ - ] m.example.com
- [ - ] products.example.com
- ...
+  dev.example.com
+  m.example.com
+  products.example.com
+  ...
 ```
 
-**工作流程(三阶段)**：
+`104.20.23.154 (+3)` 表示还有 3 个地址,报告和 JSON 里有完整列表。数据源前面的记号:`✓` 有结果,`○` 查过但没有,`✗` 没查成(写明原因),`–` 没安装。
+
+**工作流程**：
 
 1. **被动汇总(5 个公开数据源 + 1 个可选,共 6 源)**:
    - [crt.sh](https://crt.sh) —— Certificate Transparency 日志(免费、无 API key、覆盖率最高)
@@ -682,8 +717,8 @@ python3 -m spyeyes --lang zh user torvalds  # 强制中文输出
      - 没装则零开销跳过,装了立即接力使用,无需任何配置代码改动
      - 安装:`brew install subfinder`(macOS)/ `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest`(Linux)
      - 配置 `~/.config/subfinder/provider-config.yaml` 解锁更多源
-   - 任何一源挂掉 / 限速,其它源继续工作;终端和报告里会写明原因(`✗ wayback (HTTP 503)`、`✗ hackertarget (被限流或配额用完)`),
-     和「查过了、确实没有」(`○ otx: 0`)区分开。JSON 里对应 `_stats.errors`,没装的可选工具记在 `_stats.skipped`
+   - 任何一源挂掉 / 限速,其它源继续工作;终端和报告里会写明原因(`✗ Wayback Machine (HTTP 503)`、`✗ HackerTarget (被限流或配额用完)`),
+     和「查过了、确实没有」(`○ AlienVault OTX: 0`)区分开。JSON 里对应 `_stats.errors`,没装的可选工具记在 `_stats.skipped`
    - 候选超过 5000 个时先验证重要的(主域、`www` / `mail` / `vpn` 等常见前缀、层级浅的),其余跳过并提示数量;
      用 `--max-hosts` 调整(最大 50000)
 
@@ -745,7 +780,7 @@ python3 -m spyeyes subdomain example.com --json | jq '.subdomains[] | select(.al
 
 # 8 种报告全支持
 python3 -m spyeyes subdomain example.com --save report.html         # HTML(alive 子域可点击)
-python3 -m spyeyes subdomain example.com --save report.csv          # 7 列:host,alive,a,aaaa,cname,http_status,title
+python3 -m spyeyes subdomain example.com --save report.csv          # 7 列:主机名、活跃、IPv4、IPv6、CNAME、HTTP、标题(英文界面为英文)
 python3 -m spyeyes subdomain example.com --save report.xmind        # 思维导图(alive/dead 两支)
 python3 -m spyeyes subdomain example.com --save report.graph.html   # 关系图(域名 → 主机 → IP)
 ```
@@ -787,47 +822,27 @@ python3 -m spyeyes subdomain example.com --save report.graph.html   # 关系图(
 **输出示例**:
 
 ```
-============= 域名邮箱枚举 =============
+ ========== 域名邮箱枚举 ==========
 
- 域名邮箱:example.com
- 共找到 12 个邮箱(爬取 47 页 · sitemap:✓)
- crawl=8, pattern=2, whois=1, crtsh=1
+ 域名邮箱:python.org
+ 共找到 48 个邮箱 · 爬取 175 页
+ 网页爬取 42 · GitHub 7 · crt.sh 1 · Wayback Machine 1
+ 没查成的数据源:DuckDuckGo (被反爬验证拦截)
+ 页数预算已用完:另有 47 个子域未爬(调大 --max-pages 可纳入)
 
- ┌─ 来自被动数据源(crt.sh / WHOIS) (2) ─
- [ + ] admin@example.com           (whois)
- [ + ] hostmaster@example.com      (crtsh)
-
- ┌─ 来自深度爬取 (8) ─
- [ + ] contact@example.com         (crawl)  https://example.com/contact
- [ + ] support@example.com         (crawl)  https://example.com/support
- [ + ] press@example.com           (crawl)  https://example.com/press
+ ┌─ 在网页上找到 (42) ─
+ [ + ] docs@python.org                 (网页爬取)  https://devguide.python.org/documentation/help-documenting/
+ [ + ] webmaster@python.org            (网页爬取, Wayback Machine)  https://python.org/about/help/
  ...
 
- ┌─ 来自模式生成(未验证的猜测) (2) ─
- [ + ] john.doe@example.com        (pattern)
- [ + ] jane.smith@example.com      (pattern)
+ ┌─ 在公开数据源里找到 (6) ─
+ [ + ] security-announce@python.org    (GitHub)
+ ...
 ```
 
-**4 阶段实时反馈**(沿用 v1.3.3 stage 风格):
+**过程**:查公开数据源、爬主站、找子域名三件事同时进行。子域名找到之后,挑最可能有邮箱的接着爬(先是 `lists`、`support`、`contact` 这类名字)。
 
-```
-阶段 1/4:被动数据源(crt.sh / WHOIS / Bing / DDG / Wayback / GitHub)...
-   [   crtsh] 1 个邮箱
-   [   whois] 1 个邮箱
-   [    bing] 0 个邮箱
-   [     ddg] 0 个邮箱
-   [ wayback] 0 个邮箱
-   [  github] 0 个邮箱
-阶段 2/4:发现可爬取的活跃子域名 ...
-   3 个爬取目标
-阶段 3/4:深度爬取 3 个目标(robots.txt + sitemap.xml + BFS)...
-   [example.com] pages=47/66 emails=8 queue=14
-   [1/3] example.com  pages=47 emails=8
-阶段 3.5/4:从提供的姓名生成模式邮箱 ...
-   2 个模式邮箱生成
-```
-
-> 阶段 1 实际是 **6 个被动源并发**(crt.sh / WHOIS / Bing / DuckDuckGo / Wayback / GitHub),总耗时约等于最慢的那个源。阶段 3 的 `pages=47/66`:`--max-pages` 是**总页数预算**,按爬取目标均分(默认 200 ÷ 3 个目标 ≈ 66 页/目标)。每个目标至少要 10 页才值得爬,所以最多爬 `--max-pages ÷ 10` 个目标(默认 20 个),活跃子域更多时其余的会跳过并提示,调大 `--max-pages` 即可纳入。
+**页数预算**:`--max-pages` 是**总**页数,默认 200。主站至少拿一半;其余分给子域名,每个至少 10 页,不够分的就不爬,并提示还剩多少个。调大 `--max-pages` 可以爬更多子域名。
 
 **数据来源(6 个被动源并发 + 深度爬虫 + 可选项)**:
 
@@ -835,9 +850,9 @@ python3 -m spyeyes subdomain example.com --save report.graph.html   # 关系图(
 |---|---|---|
 | **crt.sh CT 日志** | 证书 SAN/email 字段(管理员邮箱常出现) | ✓ |
 | **WHOIS 联系人** | 注册联系人邮箱(`registrant.email` / `admin.email`) | ✓ |
-| **Bing 搜索** | `"@domain" site:domain` 搜索结果页中的邮箱(免费、无需 key) | ✓ |
-| **DuckDuckGo 搜索** | HTML 版搜索结果页中的邮箱(免费、无需 key) | ✓ |
-| **Wayback Machine** | 历史归档快照里的邮箱(能挖到已下线页面) | ✓ |
+| **Bing 搜索** | 搜索结果页中的邮箱(免费、无需 key) | ✓ |
+| **DuckDuckGo 搜索** | 搜索结果页中的邮箱(免费、无需 key;经常弹出人机验证,这时会注明被拦截) | ✓ |
+| **Wayback Machine** | 历史归档快照里的邮箱(能找到已下线的页面;大网站的存档太多,经常超时) | ✓ |
 | **GitHub commits** | commit 作者邮箱(`SPYEYES_GITHUB_TOKEN` 可放宽限速) | ✓ |
 | **深度爬取主域** | robots.txt + sitemap.xml + BFS 内部链接(默认总预算 200 页 / 深度 5) | ✓ `--no-crawl` 关 |
 | **含 alive 子域** | 复用子域名枚举,只爬有 HTTP 响应的活跃子域 | ✓ `--no-include-subdomains` 关 |
@@ -868,14 +883,14 @@ python3 -m spyeyes domain-emails example.com --json | jq '.emails[]'
 
 # 8 种报告全支持
 python3 -m spyeyes domain-emails example.com --save report.html      # mailto: 链接可点
-python3 -m spyeyes domain-emails example.com --save report.csv       # 4 列:address,sources,page,verified
+python3 -m spyeyes domain-emails example.com --save report.csv       # 4 列:邮箱地址、来源、首次出现页面、已验证
 python3 -m spyeyes domain-emails example.com --save report.graph.html # 关系图
 ```
 
 **已知限制**:
 
 - 只能找到**已经公开出现**在网页/CT 日志/WHOIS 中的邮箱;深藏在登录页、PDF、内网的找不到
-- HackerTarget 限速会跨命令影响(子域名也用这个源)
+- 找到的是公开出现过的邮箱,**不是这个域名的全部邮箱**;没有公开过的邮箱任何工具都查不到
 - 模式生成需要姓名输入(无人提供 = 跳过此阶段)
 - SMTP 验证经常被大厂(Gmail/Outlook)拒绝 RCPT,准确率不稳定
 
@@ -893,7 +908,7 @@ python3 -m spyeyes domain-emails example.com --save report.graph.html # 关系�
 
 #### Diff 模式 — OSINT 持续监控
 
-**作用**:对比两次子域名扫描的 JSON 输出,挖出**新增 / 消失 / 变更**的子域。OSINT 持续监控、红队跟踪目标基础设施变化、SOC 检测异常子域上线 — 都用得上。
+**作用**:对比两次子域名扫描,找出**新增、消失、有变化**的子域名。适合定期看一个域名又上线了什么、换了哪台服务器。
 
 **用法**:
 
@@ -904,7 +919,7 @@ python3 -m spyeyes subdomain example.com --json > ~/snapshots/2026-05-09.json
 # 几天后再扫,保存新快照
 python3 -m spyeyes subdomain example.com --json > ~/snapshots/2026-05-13.json
 
-# 对比 — 输出 added/removed/changed
+# 对比
 python3 -m spyeyes diff ~/snapshots/2026-05-09.json ~/snapshots/2026-05-13.json
 
 # 导出 8 种格式之一
@@ -913,7 +928,26 @@ python3 -m spyeyes diff old.json new.json --save diff_report.pdf
 python3 -m spyeyes diff old.json new.json --json | jq '.added'
 ```
 
-**输出结构**:
+**输出示例**:
+
+```
+ 子域名变化：python.org
+ 新增 3 个 · 消失 1 个 · 有变化 4 个 · 没变 218 个
+ ⚠ 晚一次扫描时 HackerTarget 没有回答，有些「消失」的可能还在
+
+ 消失的子域名 (1)
+   - old.python.org  192.0.2.7  HTTP 200
+
+ 有变化的子域名 (4)
+   ~ api.wiki.python.org
+       IPv4: 18.116.190.219 → 18.116.190.219, 3.12.64.200, 3.18.141.235
+       HTTP 状态: 503 → 404
+```
+
+- 某次扫描有数据源没回答时会提醒:「消失」的子域名可能只是那次没查到
+- 只接受子域名扫描的 JSON,拿别的报告来对比会报错(退出码 `2`)
+
+**JSON 结构**:
 
 ```json
 {
@@ -928,7 +962,8 @@ python3 -m spyeyes diff old.json new.json --json | jq '.added'
     },
     ...
   }],
-  "_stats": {"added": 3, "removed": 1, "changed": 2, "unchanged": 156}
+  "_stats": {"added": 3, "removed": 1, "changed": 2, "unchanged": 156,
+             "unanswered_old": [], "unanswered_new": ["hackertarget"]}
 }
 ```
 
@@ -995,7 +1030,7 @@ spyeyes subdomain --batch authorized_scope.txt --batch-save-dir audit/ \
 
 ### ⑪ 综合调查
 
-**作用**:只输入一个域名,自动把 WHOIS / MX / 子域名 / 域名邮箱 4 个查询**并发**跑完,再沿着结果做**单向接力(pivot)**:活跃子域的 IP → IP 情报;看起来像真人的邮箱 local-part → 用户名扫描。最后汇成一份整合档案(dossier)。目前只支持**域名**作为输入。
+**作用**:只输入一个域名,同时查注册信息、邮件服务器、子域名和域名邮箱,再顺着结果往下查:服务器的 IP 属于谁、邮箱用户名在哪些网站有账号。最后汇成一份报告。目前只支持**域名**。
 
 **操作示范**(菜单 `[10]`):
 
@@ -1003,46 +1038,48 @@ spyeyes subdomain --batch authorized_scope.txt --batch-save-dir audit/ \
 请选择功能 : 10
 请输入目标域名 : example.com
 
-接力深度?
-   [ 1 ] 标准 (子域→IP, 邮箱→用户) — 默认
-   [ 2 ] 仅原子查询 (不接力,更快)
-  请选择 [1/2, 默认 1] : 1
+查到的 IP 和邮箱要不要继续往下查？
+   [ 1 ] 要：IP 属于谁、邮箱用户名在哪些网站有账号（默认）
+   [ 2 ] 不要，只查域名本身（更快）
+  请选择 [1/2，默认 1] : 1
 ```
 
-**工作流程**:
+**过程**:
 
-1. **阶段 1 —— 4 个原子任务并发**:`whois` + `mx` + `subdomain`(含 HTTP probe,`--no-probe` 关闭)+ `domain-emails`(轻量模式:只爬主域,约 80 页)
-2. **阶段 2a —— 子域 → IP**:活跃子域解析出的 IP 去重后逐个查 IP 情报(国家 / ASN / 组织),最多 `--max-pivot-ips` 个(默认 20)
-3. **阶段 2b —— 邮箱 → 用户名**:邮箱按"像不像真人名"打分排序,取前 `--max-pivot-emails` 个(默认 15),用 local-part 做用户名扫描(默认 quick 模式,跳过 `other` 长尾;`--no-quick` 全扫)。`noreply / info / admin / support / contact / sales ...` 等角色账号**自动跳过**
-4. 全程 `[N/M] ✓ task` 实时进度(只在 TTY 显示,`--json` / 管道时静默)
+1. **第 1 步**:同时查注册信息、邮件服务器、子域名、域名邮箱(邮箱只爬主站,约 80 页)
+2. **第 2 步**:查这些服务器的 IP 属于谁。最多查 20 个(`--max-pivot-ips`),承载子域名最多的优先
+3. **第 3 步**:用邮箱 `@` 前面的名字到各网站找账号。最多查 15 个(`--max-pivot-emails`),只查像真人名字的:
+   `info`、`support` 这类公用邮箱和 `python-dev`、`psf-donations` 这类邮件列表会跳过
 
-接力是**单向**的:域名是根,IP 和用户名都是叶子,不会再反查域名,所以不会出现循环。任何一个任务失败只记在自己的槽位,其它任务照常进行。
+- 名字太常见(两成以上的网站都有人用)时,只说明「太常见,看不出是不是同一个人」,不列出账号
+- 某一项失败只影响它自己,其它照常进行;报告里会写明哪一项没查成
+- 查询方向是单向的:查到的 IP 和用户名不会再反查域名,所以不会没完没了
 
 **CLI 选项**:
 
 | 选项 | 作用 |
 |---|---|
-| `--depth {0,1}` | 接力深度:`1` = 带 pivot(默认),`0` = 只跑阶段 1 的 4 个原子任务 |
-| `--budget 秒` | 时间预算(默认 300);超出后**剩余的 pivot 会被跳过** —— 阶段 1 的任务各有自己的超时,总会跑完;`0` = 不限 |
-| `--max-pivot-ips N` | 子域 → IP 接力上限(默认 20) |
-| `--max-pivot-emails N` | 邮箱 → 用户名接力上限(默认 15) |
-| `--no-quick` | 用户名接力也扫 `other` 长尾平台(更全,更慢) |
-| `--no-probe` | 子域阶段跳过 HTTP probe(更快) |
+| `--depth {0,1}` | `1` = 三步都做(默认),`0` = 只做第 1 步 |
+| `--budget 秒` | 时间预算(默认 300);超出后第 2、3 步剩下的不再查(第 1 步总会跑完);`0` = 不限 |
+| `--max-pivot-ips N` | 第 2 步最多查几个 IP(默认 20) |
+| `--max-pivot-emails N` | 第 3 步最多查几个邮箱用户名(默认 15) |
+| `--no-quick` | 第 3 步扫全部 2795 个平台,而不是 700 个知名平台(更全,更慢) |
+| `--no-probe` | 不访问子域名的网页(更快) |
 
 **示例**:
 
 ```bash
-python3 -m spyeyes investigate example.com                            # 默认:4 原子任务 + 接力
-python3 -m spyeyes investigate example.com --depth 0                  # 只要 whois / mx / 子域 / 邮箱,不接力
+python3 -m spyeyes investigate example.com                            # 默认:三步都做
+python3 -m spyeyes investigate example.com --depth 0                  # 只查域名本身
 python3 -m spyeyes investigate example.com --budget 120 --max-pivot-emails 5
 python3 -m spyeyes investigate example.com --json | jq '._stats'      # tasks / pivots / graph / _stats
-python3 -m spyeyes investigate example.com --save dossier.html        # 整合 HTML 档案
-python3 -m spyeyes investigate example.com --save dossier.graph.html  # 调查关系图
+python3 -m spyeyes investigate example.com --save dossier.html        # HTML 报告
+python3 -m spyeyes investigate example.com --save dossier.graph.html  # 关系图
 ```
 
-**报告**:各种格式都有综合调查的完整章节;`.graph.html` 画出调查关系图(域名 → 子域 / MX / 邮箱 → IP / 平台账号);JSON 始终包含完整数据(`tasks` / `pivots` / `graph` / `_stats`)。
+**报告**:每种格式内容都完整;`.graph.html` 画出关系图(域名 → 子域名 / 邮件服务器 / 邮箱 → IP / 账号);JSON 含全部原始数据(`tasks` / `pivots` / `graph` / `_stats`)。
 
-**安全声明**:综合调查只是把上面几个功能串起来,默认不做字典爆破(除非设置了 `SPYEYES_BRUTEFORCE=1`)、不做 SMTP 验证;但它会对目标域发起子域探测和网页爬取,并对邮箱 local-part 做跨平台用户名扫描 —— **请仅对自己拥有或获得书面授权的目标使用**。
+**安全声明**:综合调查只是把上面几个功能串起来,默认不做字典爆破(除非设置了 `SPYEYES_BRUTEFORCE=1`)、不做 SMTP 验证;但它会访问目标域名的网页,并用邮箱用户名到各网站查账号 —— **请仅对自己拥有或获得书面授权的目标使用**。
 
 ---
 
@@ -1146,53 +1183,46 @@ python3 -m spyeyes upgrade --check
 
 | 选项 | 作用 |
 |---|---|
-| `--workers N` | 并发线程数，默认 **150**（已优化到 Sherlock 级速度），范围 1-200 |
+| `--workers N` | 并发线程数，默认 150，范围 1-200 |
 | `--timeout T` | 单平台 HTTP 超时秒数，默认 5 |
 | `--all` | 显示所有平台（含未命中），默认仅显示命中 |
-| `--quick` | 跳过 "other" 长尾，仅扫主流 ~1301 个 |
+| `--quick` | 只扫 700 个知名平台，约 10 秒 |
 | `--category CAT,CAT,...` | 只扫指定类别：`code` / `social` / `chinese` / `spanish` / `forum` / 等 |
-| `--recursive` | **v1.1.0**：递归扫描——抓取命中页面提取次级用户名继续扫 |
-| `--depth N` | **v1.1.0**：递归深度（0-2，默认 2，仅与 `--recursive` 配合） |
+| `--recursive` | 递归扫描：从命中页面提取关联用户名继续扫 |
+| `--depth N` | 递归深度（0-2，默认 2，仅与 `--recursive` 配合） |
 
 > 递归扫描时如果初始用户名本身不合法（空、超过 64 字符等），会直接报错并以退出码 `1` 结束。
 
 ```bash
 python3 -m spyeyes user torvalds --workers 50 --all
-python3 -m spyeyes user torvalds --recursive --depth 2     # v1.1.0 递归挖关联账号
+python3 -m spyeyes user torvalds --recursive --depth 2     # 递归找关联账号
 python3 -m spyeyes user torvalds --category code,social    # 只扫代码与社交
 ```
 
 ### 用户名变形（permute 子命令 / 菜单 [4]→2/3）
 
-灵感来自 Maigret `--permute`，从一个名字生成多个变形（化名/小号常用模式）：
+从一个姓名推测可能的用户名，**最可能的排在前面**：
 
 ```bash
-# 仅生成变形（不扫描）
-python3 -m spyeyes permute "John Doe"
-# → johndoe / doe.john / j.doe / jdoe / jd / ... 数十个
-
-# v1.2.0：Maigret 风格 method=all 加 _前缀 / 后缀_
-python3 -m spyeyes permute "John Doe" --method all
-# → 在 strict 基础上额外加 _johndoe / johndoe_ 等
-
-# 生成 + 自动扫描每个变形（耗时但效果好）
-python3 -m spyeyes permute "Linus Torvalds" --scan --quick
-
-# JSON 管道
-python3 -m spyeyes permute "John Doe" --json | jq -r '.permutations[]'
-
-# 中文姓名（Unicode 也支持）
-python3 -m spyeyes permute "张 三" --lang zh
+spyeyes permute "John Doe"                     # 只列出变形
+# → johndoe、john.doe、john_doe、jdoe、john-doe …
+spyeyes permute "John Doe" --scan --quick      # 扫描最可能的 10 个
+spyeyes permute "John Doe" --scan --limit 30   # 多扫一些（1-200）
+spyeyes permute "John Doe" --method all        # 另外加上 _johndoe、johndoe_ 这类写法
+spyeyes permute "John Doe" --json | jq -r '.permutations[]'
 ```
 
-**变形规则（v1.2.0 Maigret-style）**：
-- 多片段：所有子集大小 `2..N` 的全排列 × 4 种分隔符 `['', '_', '-', '.']`
-- size-2 排列额外生成首字母变形：`jdoe` / `j.doe` / `jd` / `j_d` 等
-- `--method all`：在 strict 基础上加 `_前缀` / `后缀_` 变体
-- 安全限制：最多 4 个输入片段、200 个输出（防 DoS）；v1.2.0 排序优先非装饰变体（method=all 时不会被 `_xxx` 占满前 200）
-- 自动小写、去重
+**规则**：
+- 顺序：完整姓名连写在前，首字母加姓次之，单个词和首字母缩写排最后
+- 带重音的名字先给出去掉重音的写法（María → maria），因为多数网站的用户名只收英文字母
+- 中文姓名（`"张 三"`）也可以用，片段之间用空格隔开
+- 最多 4 个片段、200 个变形
 
-**交互菜单 `[4]` 也内置变形**：进入用户名追踪后选策略 `2`（变形+扫描）或 `3`（仅生成）。
+**扫描**：默认只扫最可能的 10 个。三个词的名字有一百多个变形，全部扫完要二十多分钟。扫描后会列出每个变形命中了几个平台；太常见的名字会注明「多半是不同的人」。
+
+菜单 `[4]` 里选 `2`（变形后扫描）或 `3`（只列出变形）也是同样的功能。
+
+---
 
 ### 8 种报告格式
 
@@ -1203,8 +1233,8 @@ python3 -m spyeyes permute "张 三" --lang zh
 | **JSON** | `.json` | stdlib | 管道处理、脚本 |
 | **Markdown** | `.md` | stdlib（含注入转义） | GitHub Issue / 笔记 |
 | **HTML** | `.html` | stdlib,单个独立文件,不联网 | 浏览器里搜索、筛选、排序;邮件附件;手机查看 |
-| **PDF** | `.pdf` | reportlab（可选 `[pdf]`） | 正式调查报告 |
-| **TXT** | `.txt` | stdlib | 复制粘贴到 ticket / IM / 邮件 |
+| **PDF** | `.pdf` | reportlab（可选 `[pdf]`），嵌入系统中文字体 | 正式报告、存档 |
+| **TXT** | `.txt` | stdlib，100 列宽，中英文对齐 | 复制粘贴到工单 / 聊天 / 邮件 |
 | **CSV** | `.csv` | csv stdlib + 公式注入防护（UTF-8 BOM，Excel 直接打开中文不乱码） | Excel / Sheets / pandas |
 | **XMind** | `.xmind` | zipfile + xml stdlib | 思维导图（XMind 8 兼容） |
 | **Graph** | `.graph.html` | stdlib,静态 SVG(断网可看) | 看谁和谁有关联，可点击跳转 |
@@ -1227,7 +1257,22 @@ python3 -m spyeyes ip 8.8.8.8 --save ip_report.html --lang en
 python3 -m spyeyes whois example.com --save whois.csv
 ```
 
-**报告内容会跟随 `--lang`**：中文 UI 输出 "SpyEyes 报告/查询/平台/主页地址" 等，英文 UI 输出 "SpyEyes Report/Query/Platform/Profile URL" 等。CSV 列头也本地化（zh: `分类,平台,主页地址,状态` / en: `Category,Platform,Profile URL,Status`）—— 下游 pandas/jq 等需要稳定列名时请用 `--lang en` 或直接读 JSON。
+**八种格式的内容是一样的**，只是排版不同。没查成的数据源、被截断的结果、没有回答的平台，每一种都会写明。
+
+**报告文字跟随界面语言**，包括 CSV 的表头。CSV 的行这样安排：
+
+| 命令 | 一行是什么 |
+|---|---|
+| `user` | 一个平台（用户名、分类、平台、主页地址、状态） |
+| `subdomain` | 一个子域名（主机名、活跃、IPv4、IPv6、CNAME、HTTP、标题） |
+| `domain-emails` | 一个邮箱（邮箱地址、来源、首次出现页面、已验证） |
+| `whois` / `mx` 批量查询 | 一个域名 |
+| `history` | 一次查询（时间、命令、查询内容、结果） |
+| 其它 | 一个字段（章节、条目、字段、值） |
+
+写脚本请读 JSON：它的字段名不随语言和版式变化。
+
+可以先看看[用英文界面生成的示例文件](https://github.com/Akxan/SpyEyes/tree/main/docs/examples)。
 
 **所有用户输入字段都做 escape 防注入**：
 - HTML/Graph：`& < > " '` HTML escape
@@ -1317,7 +1362,7 @@ python3 -m spyeyes investigate -h
 
 ### 查询历史（history 子命令）
 
-每次 CLI 查询会把**元数据**（命令、查询对象、命中数等，不含完整结果）追加到 `~/.spyeyes/history.jsonl`：
+每次查询只记录**时间、命令、查询内容和一句话结果**，不存完整结果，文件是 `~/.spyeyes/history.jsonl`：
 
 ```bash
 python3 -m spyeyes history                     # 最近 20 条
@@ -1352,13 +1397,13 @@ SPYEYES_NO_HISTORY=1 python3 -m spyeyes ...    # 本次不记录（也可写进 
 
 ---
 
-### Q4: 选项 4 用户名查询大量显示「未找到」
+### Q4: 为什么有些平台显示「没有回答」？
 
-**原因**：现代社交平台普遍有反爬机制。本项目用 Chrome User-Agent + `must_contain` 双重检测,并对每个命中做复查(用随机乱码用户名再查一次,乱码也"存在"的平台不作数)。LinkedIn / Instagram / TikTok 等强登录墙平台分辨不了用户是否存在,会显示为「无法确认」或「被拦截」,而不是「未找到」。
+**原因**：网站拦截了自动请求、限制了频率，或者要登录才能看。这时程序不知道有没有这个用户，所以不会说「未找到」。Instagram、LinkedIn、TikTok 一直是这样；用 VPN 或机房 IP 上网时，被拦的网站会更多。
 **解决**：
-- 用 `--all` 看完整结果而非默认压缩输出
-- 试试更高 `--workers` 加速
-- 或者只看主流平台：`python3 -m spyeyes user xxx --json | jq '.[] | select(.) | .' | head`
+- 知名平台会列出链接，点开自己看一眼
+- 换一个网络（例如家庭宽带）再试
+- 想看每个平台的结论，加 `--all`
 
 ---
 
@@ -1395,7 +1440,7 @@ SPYEYES_NO_HISTORY=1 python3 -m spyeyes ...    # 本次不记录（也可写进 
 python3 tools/build_platforms.py
 ```
 
-会从 Maigret + Sherlock + WhatsMyName 三个上游 GitHub 仓库拉取最新 sites 数据，过滤、去重、自动分类后覆盖 `spyeyes/data/platforms.json`。建议每月跑一次。
+会从 Maigret、Sherlock、WhatsMyName 三个上游仓库拉取最新数据，过滤、去重、分类后覆盖 `spyeyes/data/platforms.json`。之后可以用 `tools/verify_platforms.py` 拿真实账号和乱码账号实测规则。普通用户不需要自己跑：升级 SpyEyes 就会带上新的平台库。
 
 ---
 
@@ -1410,7 +1455,7 @@ python3 tools/build_platforms.py
 
 ### Q10: 颜色看着累 / 不想要颜色 / 想在脚本里用
 
-- **默认配色**(v1.8.5 起):正文用终端自己的文字颜色,编号和标签加粗,颜色只用在阶段标题(青)、警告(黄)、错误(红)、星标(品红)等少量地方,且都是普通亮度,深色 / 浅色背景都清晰,不刺眼
+- **默认配色**(v1.8.5 起):正文用终端自己的文字颜色,编号和标签加粗,颜色只用在标题(青)、警告(黄)、错误(红)等少量地方,且都是普通亮度,深色 / 浅色背景都清晰,不刺眼
 - **想要旧版亮绿风格**:设 `SPYEYES_THEME=classic`(可写进 `~/.spyeyes/env`)
 - **完全不要颜色**:加 `--no-color`,或设置环境变量 `NO_COLOR=1`
 
@@ -1420,12 +1465,13 @@ python3 tools/build_platforms.py
 
 ## 已知限制
 
-1. **数据语言**：`ipwho.is` 返回的城市/地区名仍为英文（国家名已通过本地映射表译成中文）
-2. **用户名扫描准确率有限**：约 1662 个 `other` 长尾平台（主要来自 Maigret）仅做基本检测;命中复查能滤掉"对谁都说存在"的平台,但规则过时造成的漏判仍然存在
-3. **登录墙平台**：LinkedIn / Instagram / TikTok 强反爬，命中率较低
-4. **WHOIS 速度**：没有 RDAP 的后缀（如 `.cn`）要走 43 端口，跨地区时较慢（5-15 秒）；有 RDAP 的一般 2-3 秒
-5. **无代理支持**：默认走系统直连，无内置 HTTP/SOCKS 代理选项
-6. **国家中文映射表**：约 180 个，极少数小国家可能落到英文 fallback
+1. **用户名扫描**：约四分之一的平台（729 个）规则没能实测出结论，只用来找账号，不用来断言「没有这个用户」；需要登录的平台无法判断
+2. **子域名和邮箱**：只能找到公开出现过的，没有工具能找全
+3. **Wayback Machine** 对大网站经常超时；**DuckDuckGo** 经常弹出人机验证。没查成时会写明
+4. **WHOIS**：没有 RDAP 的后缀（如 `.cn`）要走 43 端口，较慢，有的网络还会拦掉；负责人信息多半被隐私保护隐藏
+5. **代理**：没有单独的代理选项，使用系统代理、`HTTP_PROXY` / `HTTPS_PROXY` 环境变量或代理软件的 TUN 模式
+6. **真实 IP**：VPN 装在路由器上时识别不出来
+7. **地名**：国家名会译成中文，地区和城市名沿用数据源的英文
 
 ---
 

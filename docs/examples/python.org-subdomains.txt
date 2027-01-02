@@ -1,0 +1,242 @@
+Subdomain Enumeration: python.org
+=================================
+323 discovered · 72 alive · 6 sources
+
+Sources: ✓ Cert Spotter: 51 · ✓ crt.sh: 74 · ✓ HackerTarget: 51 · ✓ AlienVault OTX: 95 ·
+✓ subfinder: 282 · ✓ Wayback Machine: 2
+
+── Alive subdomains (72) ──
+  Hostname                             HTTP  Title
+  -------------------------------------------------------------------------------------------
+  africa.python.org                    502   502 Bad Gateway
+      IP address  116.202.118.106, 2a01:4f8:231:4626::2
+      CNAME       s22.wservices.ch
+  analytics.python.org                 200   Python Infra Analytics — PSF
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  api.wiki.python.org                  404
+      IP address  18.116.190.219, 3.12.64.200, 3.18.141.235
+      CNAME       coffee-wiki-wiki-oauth-app-web.ingress.us-east-2.psfhosted.computer →
+                  ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com
+  blog-cn.python.org                   200   Python Insider CN
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-de.python.org                   200   Python Insider DE
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-es.python.org                   200   Python Insider ES
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-fr.python.org                   200   Python Insider FR
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-ja.python.org                   200   Python Insider JA
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-ko.python.org                   200   Python Insider KO
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-pt.python.org                   200   Python Insider PT
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-ro.python.org                   200   Python Insider RO
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-ru.python.org                   200   Python Insider RU
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog-tw.python.org                   404   Error 404 (Not Found)!!1
+      IP address  142.250.75.147, 2a00:1450:4028:806::2013
+      CNAME       ghs46.google.com
+  blog.python.org                      200   Python Insider
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       python.github.io
+  blurb-it.python.org                  200   📜🤖 Blurb It!
+      IP address  18.116.190.219, 3.12.64.200, 3.18.141.235
+      CNAME       python-blurb-it-blurb-it-c1b03c35-web.psfhosted.net →
+                  ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com
+  bugs.python.org                      200   List of issues - Python tracker
+      IP address  45.55.99.191
+  buildbot.python.org                  200   Buildbot
+      IP address  159.89.245.108, 167.99.21.118, 2604:a880:800:10::92a:1001,
+                  2604:a880:800:10::f7d:7001
+      CNAME       lb.nyc1.psf.io
+  calendario.es.python.org             200   Eventos Python en España | Eventos Python en España
+      IP address  116.202.237.104, 2a01:4f8:241:502a:10:200:0:10
+  chat.uk.python.org                   404   404 Not Found
+      IP address  35.179.56.184, 2a05:d01c:5da:9900:d811:96df:3fc2:1c25
+      CNAME       ukpa.riot.im →
+                  k8s-core-coreingr-94929f85db-54fe34d134b32768.elb.eu-west-2.amazonaws.com
+  cheeseshop.python.org                200   PyPI · The Python Package Index
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  cla.python.org                       200
+      IP address  18.116.190.219, 3.12.64.200, 3.18.141.235
+      CNAME       clabot.ingress.us-east-2.psfhosted.computer →
+                  ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com
+  community.uk.python.org              200   UK Python Association
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153
+  comunidad.es.python.org              200   Python España
+      IP address  185.195.96.31
+  comunidades.es.python.org            200   Comunidades PythonES PoC
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       python-spain.github.io
+  console.python.org                   403
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  devguide.python.org                  200   Python Developer’s Guide
+      IP address  104.16.253.120, 104.16.254.120, 2606:4700::6810:fd78, 2606:4700::6810:fe78
+      CNAME       readthedocs.io
+  dinsdale.python.org
+      IP address  82.94.164.162, 2001:888:2000:d::a2
+  discuss.python.org                   200   Discussions on Python.org
+      IP address  184.105.99.75, 2602:fd3f:3:ff02::4b
+      CNAME       python1.hosted-by-discourse.com
+  diversity.python.org                 200   Building a Python Community Where Everyone Belongs — Python Diversity & Inclusion Workgroup
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       psf.github.io
+  doc.python.org                       200   Python 3.15.3 documentation
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  docs.python.org                      200   Python 3.15.3 documentation
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  documentos-asociacion.es.python.org  200   Documentación de la Asociación Python España — Documentación de la Asociación Python España
+      IP address  116.202.237.104, 2a01:4f8:241:502a:10:200:0:10
+  donate.python.org                    200   PSF Fundraiser campaign for 2026
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       psf.github.io
+  downloads.python.org                 200
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  education.python.org
+      IP address  15.197.246.237, 3.33.193.101, 52.223.46.195, 99.83.183.127
+      CNAME       desolate-laurel-pfbo73zvavjs5gdidi59tus8.herokudns.com
+  es.python.org                        200
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153
+  front.python.org
+      IP address  140.211.10.69
+  hacktoberfest.es.python.org          200   HacktoberfestES | Octubre 2020
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       python-spain.github.io
+  hg.es.python.org                     200   NO BOTS
+      IP address  116.202.237.104, 2a01:4f8:241:502a:10:200:0:10
+  hg.python.org                        200   Index of /
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       map-lb.nyc1.psf.io
+  jobs.python.org                      200   Python Job Board | Python.org
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  legacy.python.org                    200   Python Programming Language – Legacy Website
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  lists.es.python.org                  200   lists.es.python.org Mailing Lists
+      IP address  116.202.237.104, 2a01:4f8:241:502a:10:200:0:10
+  mail.python.org                      200   Mailman 3 List Index - python.org
+      IP address  188.166.95.178, 2a03:b0c0:2:d0::71:1
+  membership.uk.python.org             404   App Not Found
+      IP address  52.56.203.177
+  memory.python.org                    200   CPython Memory Insights
+      IP address  18.116.190.219, 3.12.64.200, 3.18.141.235
+      CNAME       python-memory-frontend-web-frontend.us-east-2.psfhosted.computer →
+                  ab9ff463535624a0bb69bd6dafeece83-1487849902.us-east-2.elb.amazonaws.com
+  openbadges.es.python.org             200   index | OpenBadges de Python España
+      IP address  116.202.237.104, 2a01:4f8:241:502a:10:200:0:10
+  packages.python.org                  200   PyPI Package and Documentation Storage
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  packaging.python.org                 200   Python Packaging User Guide
+      IP address  104.16.253.120, 104.16.254.120, 2606:4700::6810:fd78, 2606:4700::6810:fe78
+      CNAME       readthedocs.io
+  peps.python.org                      200   PEP 0 – Index of Python Enhancement Proposals (PEPs) | peps.python.org
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       python.map.fastly.net
+  pl.python.org                        200   Python w Polsce
+      IP address  57.128.173.223
+  planet.python.org                    200   Planet Python
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  policies.python.org                  200   About - Python Software Foundation Policies
+      IP address  104.16.253.120, 104.16.254.120, 2606:4700::6810:fd78, 2606:4700::6810:fe78
+      CNAME       readthedocs.io
+  pycon-archive.python.org             200   PyCon Historical Archive | pycon-archive
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       pycon.github.io
+  pypi.python.org                      200   PyPI · The Python Package Index
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  python.org                           200   Welcome to Python.org
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+  speed.python.org                     200   Python Speed Center
+      IP address  159.89.245.108, 167.99.21.118, 2604:a880:800:10::92a:1001,
+                  2604:a880:800:10::f7d:7001
+      CNAME       lb.nyc1.psf.io
+  status.python.org                    405   Human Verification
+      IP address  52.85.110.106, 52.85.110.56, 52.85.110.6, 52.85.110.82
+      CNAME       2p66nmmycsj3.stspg-customer.com
+  svn.python.org                       200   Collection of Repositories
+      IP address  159.89.245.108, 167.99.21.118
+      CNAME       star.map.nyc1.psf.io → map-lb.nyc1.psf.io
+  test.python.org                      200   Welcome to Python.org
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  testpypi.python.org                  200   TestPyPI · The Python Package Index
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  translations.python.org              200   Python Docs Translation Dashboard
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       python-docs-translations.github.io
+  typing.python.org                    200   Static Typing with Python — typing documentation
+      IP address  104.16.253.120, 104.16.254.120, 2606:4700::6810:fd78, 2606:4700::6810:fe78
+      CNAME       readthedocs.io
+  tzdata.python.org                    200   tzdata documentation
+      IP address  104.16.253.120, 104.16.254.120, 2606:4700::6810:fd78, 2606:4700::6810:fe78
+      CNAME       readthedocs.io
+  uk.python.org                        200   The UK Python Association | The UK Python Association is a Charitable Incorporated Organisation (Registered Charity 1173
+      IP address  104.198.14.52
+  ukpatl.uk.python.org                 200   UKPA Trading Ltd. | UKPA Trading Ltd. is a limited company (12254310) registered in England and Wales.
+      IP address  35.157.26.135, 63.176.8.218, 2a05:d014:58f:6200::258, 2a05:d014:58f:6200::259
+      CNAME       glistening-kashata-2a8d56.netlify.app
+  warehouse-staging.python.org         200   TestPyPI · The Python Package Index
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  warehouse.python.org                 200   PyPI · The Python Package Index
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+  wiki-archive.python.org              200
+      IP address  159.89.245.108, 167.99.21.118, 2604:a880:800:10::92a:1001,
+                  2604:a880:800:10::f7d:7001
+      CNAME       lb.nyc1.psf.io
+  wiki.python.org                      200   Python Wiki
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       psf.github.io
+  www.es.python.org                    200
+      IP address  185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153,
+                  2606:50c0:8000::153, 2606:50c0:8001::153, 2606:50c0:8002::153, 2606:50c0:8003::153
+      CNAME       python-spain.github.io
+  www.python.org                       200   Welcome to Python.org
+      IP address  151.101.0.223, 151.101.128.223, 151.101.192.223, 151.101.64.223,
+                  2a04:4e42:200::223, 2a04:4e42:400::223, 2a04:4e42:600::223, 2a04:4e42::223
+      CNAME       dualstack.python.map.fastly.net
+
+----------------------------------------
+Generated by SpyEyes 1.9.0 on 2027-01-02 02:29:42
