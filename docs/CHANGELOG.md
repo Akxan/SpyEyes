@@ -8,11 +8,6 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
-### Fixed
-- **报告没存成时退出码是 0**:写不进目标路径、或要存 PDF 但没装 `reportlab` 时,只打印一行错误就当成功结束,脚本会以为文件已经写好。现在返回 `2`(查询本身失败仍是 `1`)
-- **没装 `reportlab` 时要等整个扫描跑完才提示存不了 PDF**:现在查询前就检查
-- **安装 `reportlab` 的提示在 Homebrew / 系统 Python 和 pipx 安装里照做会失败**:现在按 SpyEyes 的安装方式给出能直接用的命令
-
 ### Planned
 - 代理支持 (`--proxy http://...` / SOCKS5 / Tor / I2P，借鉴 Maigret)
 - IP / 用户名批量输入(`--batch ips.txt`;子域名已在 v1.5.0 支持 `--batch`)
@@ -22,6 +17,20 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - curl_cffi 浏览器指纹伪装可选（`spyeyes[stealth]`，绕过 Cloudflare）
 - `investigate` v2:扩到 email / ip / username 实体 + 双向 pivot(配合"已访问集合"防环)
 - `investigate --budget` 真·硬超时(需要给阶段 1 原子任务加可取消的超时管道)
+
+---
+
+## [1.9.1] — 2027-01-02
+
+🔧 **报告没存成时会明确告诉你** —— 修复保存失败却以「成功」结束的问题。测试 2033 → 2043。
+
+### Fixed
+- **报告没存成时退出码是 0**:写不进目标路径、或要存 PDF 但没装 `reportlab` 时,只打印一行错误就当成功结束,脚本会以为文件已经写好。现在返回 `2`(查询本身失败仍是 `1`)
+- **没装 `reportlab` 时要等整个扫描跑完才提示存不了 PDF**:现在查询前就检查
+- **安装 `reportlab` 的提示在 Homebrew / 系统 Python 和 pipx 安装里照做会失败**:现在按 SpyEyes 的安装方式给出能直接用的命令
+
+### Changed
+- CI 上传覆盖率的 `codecov-action` 升级到 7.2.0(PR #14)
 
 ---
 
@@ -2713,7 +2722,8 @@ export SPYEYES_PHONE_API_KEY="numverify:..." # 可选实时 HLR 电话运营商
 
 ---
 
-[Unreleased]: https://github.com/Akxan/SpyEyes/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/Akxan/SpyEyes/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/Akxan/SpyEyes/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/Akxan/SpyEyes/compare/v1.8.8...v1.9.0
 [1.8.8]: https://github.com/Akxan/SpyEyes/compare/v1.8.7...v1.8.8
 [1.8.7]: https://github.com/Akxan/SpyEyes/compare/v1.8.6...v1.8.7

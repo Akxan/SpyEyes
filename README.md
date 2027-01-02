@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml/badge.svg)](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Akxan/SpyEyes/branch/main/graph/badge.svg)](https://codecov.io/gh/Akxan/SpyEyes)
-[![Version](https://img.shields.io/badge/version-1.9.0-0b7a70.svg)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.9.1-0b7a70.svg)](docs/CHANGELOG.md)
 [![Tests](https://img.shields.io/badge/tests-2043%20passed-success.svg)](tests/)
 [![Platforms](https://img.shields.io/badge/username%20sites-2795-orange.svg)](#commands)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
