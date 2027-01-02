@@ -134,12 +134,29 @@ class TestTrackIp:
         assert '_error' in data
 
     def test_api_error(self):
-        """合法 IP 但 API 返回错误（用 reserved/loopback 模拟）。"""
+        """合法的公网 IP,但接口返回错误。"""
         fake_response = MagicMock()
         fake_response.json.return_value = {'success': False, 'message': '无效 IP'}
         with patch.object(gt, 'safe_get', return_value=fake_response):
-            data = gt.track_ip('127.0.0.1')
+            data = gt.track_ip('8.8.8.8')
         assert data['_error'] == '无效 IP'
+
+    @pytest.mark.parametrize('ip, kind', [
+        ('127.0.0.1', '本机回环地址'), ('::1', '本机回环地址'), ('10.1.2.3', '内网地址'), ('172.31.0.1', '内网地址'),
+        ('192.168.1.1', '内网地址'), ('fd00::1', '内网地址'), ('169.254.1.1', '链路本地地址'), ('fe80::1', '链路本地地址'),
+        ('100.100.1.1', '运营商内网地址'), ('224.0.0.1', '组播地址'), ('ff02::1', '组播地址'),
+        ('192.0.2.1', '保留地址'), ('0.0.0.0', '保留地址'), ('255.255.255.255', '保留地址')])
+    def test_non_public_addresses_are_explained_without_a_request(self, ip, kind):
+        """回归:查内网地址会显示接口的英文报错「Reserved range」。"""
+        with patch.object(gt, 'safe_get') as mock_get:
+            assert f'{ip} 是{kind}' in gt.track_ip(ip)['_error']
+        assert mock_get.call_count == 0
+
+    @pytest.mark.parametrize('ip', ['8.8.8.8', '172.32.0.1', '100.63.0.1', '100.128.0.1', '2001:4860:4860::8888'])
+    def test_public_addresses_are_looked_up(self, ip):
+        with patch.object(gt, 'safe_get', return_value=None) as mock_get:
+            gt.track_ip(ip)
+        assert mock_get.call_count == 1
 
     def test_invalid_ip_rejected_without_api_call(self):
         """SSRF 防护：非合法 IP 在送进 URL 前被 ipaddress 校验拦截。"""
@@ -190,20 +207,6 @@ class TestTrackIp:
             data = gt.track_ip('   ')
             assert mock_get.call_count == 0
         assert '_error' in data
-
-
-# ------------------------------------------------------------------
-# show_my_ip
-# ------------------------------------------------------------------
-class TestShowMyIp:
-    def test_success(self):
-        fake = MagicMock(status_code=200, text='1.2.3.4\n')
-        with patch.object(gt, 'safe_get', return_value=fake):
-            assert gt.show_my_ip() == '1.2.3.4'
-
-    def test_failure(self):
-        with patch.object(gt, 'safe_get', return_value=None):
-            assert gt.show_my_ip() is None
 
 
 # ------------------------------------------------------------------
@@ -674,7 +677,7 @@ class TestBlockedResponseIsNotNotFound:
     返回 STATUS_NOT_FOUND，WAF 识别等于从不生效 —— 用户分不清「没有账号」和「被挡了」。"""
 
     BODY_PLATFORM = gt.Platform('Body', 'https://x.test/{}', 'code', not_found=(b'no such user',))
-    HEAD_PLATFORM = gt.Platform('Head', 'https://y.test/{}', 'code')
+    PLAIN_PLATFORM = gt.Platform('Plain', 'https://y.test/{}', 'code')
 
     @pytest.mark.parametrize('status', [403, 503])
     def test_body_platform_challenge_page_is_waf(self, status):
@@ -687,19 +690,28 @@ class TestBlockedResponseIsNotNotFound:
     @pytest.mark.parametrize('status', [429, 999])
     def test_hard_block_status_is_waf_even_without_fingerprint(self, status):
         """429 限流 / 999（LinkedIn 反自动化）：状态码本身就说明对方拒绝回答。"""
-        for platform in (self.BODY_PLATFORM, self.HEAD_PLATFORM):
+        for platform in (self.BODY_PLATFORM, self.PLAIN_PLATFORM):
             with patch.object(gt, 'safe_get', return_value=_real_response(status, b'slow down')):
                 _, url, st = gt._check_username(platform, 'alice', 5)
             assert st == gt.STATUS_WAF, platform.name
             assert url is None
 
-    @pytest.mark.parametrize('status', [403, 503])
-    def test_plain_403_503_without_evidence_stays_not_found(self, status):
-        """没有拦截证据的 403/503 仍算「未找到」—— 不少站点用它表示用户不存在 / 无权查看。"""
-        resp = _real_response(status, b'<html>Forbidden</html>')
-        with patch.object(gt, 'safe_get', return_value=resp):
-            _, url, st = gt._check_username(self.BODY_PLATFORM, 'alice', 5)
-        assert st == gt.STATUS_NOT_FOUND
+    @pytest.mark.parametrize('status, verdict', [
+        (401, gt.STATUS_WAF), (403, gt.STATUS_WAF), (406, gt.STATUS_WAF), (202, gt.STATUS_WAF),
+        (500, gt.STATUS_NETWORK_ERROR), (502, gt.STATUS_NETWORK_ERROR), (503, gt.STATUS_NETWORK_ERROR)])
+    def test_refusals_and_outages_are_not_reported_as_missing(self, status, verdict):
+        """回归:403 / 503 没有拦截指纹时曾算「未找到」。实测乱码名返回 403 的站点里,真实账号也返回 403 的
+        占 112 / 117 —— 这些状态码说的是「不让看」或「出故障」,和账号存不存在无关。"""
+        for platform in (self.BODY_PLATFORM, self.PLAIN_PLATFORM):
+            with patch.object(gt, 'safe_get', return_value=_real_response(status, b'<html>Forbidden</html>')):
+                assert gt._check_username(platform, 'alice', 5) == (platform, None, verdict)
+
+    @pytest.mark.parametrize('headers, verdict', [
+        ({'server': 'cloudflare'}, gt.STATUS_NETWORK_ERROR),     # Cloudflare 连不上源站
+        ({}, gt.STATUS_WAF)])                                    # 别家(CSDN)用 521 拦爬虫
+    def test_521_depends_on_who_sends_it(self, headers, verdict):
+        with patch.object(gt, 'safe_get', return_value=_real_response(521, b'<html></html>', headers=headers)):
+            assert gt._check_username(self.PLAIN_PLATFORM, 'alice', 5)[2] == verdict
 
     def test_404_is_not_found_and_body_not_read(self):
         resp = _real_response(404, _CF_CHALLENGE)
@@ -708,51 +720,26 @@ class TestBlockedResponseIsNotNotFound:
             _, url, st = gt._check_username(self.BODY_PLATFORM, 'alice', 5)
         assert st == gt.STATUS_NOT_FOUND
 
-    def test_head_403_with_challenge_header_is_waf_without_retry(self):
-        """HEAD 没有响应体，靠响应头认 Cloudflare 质询；已能确认就不再多发一次 GET。"""
-        resp = _real_response(403, headers={'cf-mitigated': 'challenge'})
-        with patch.object(gt, 'safe_get', return_value=resp) as mock_get:
-            _, url, st = gt._check_username(self.HEAD_PLATFORM, 'alice', 5)
-        assert st == gt.STATUS_WAF
+    def test_every_platform_is_asked_with_one_get(self):
+        """回归:只看状态码的平台以前用 HEAD。OK.ru、CamSoda 对不存在的用户 HEAD 也回 200(误报),
+        Kaggle 对存在的用户 HEAD 回 404(漏报)。"""
+        with patch.object(gt, 'safe_get', return_value=_real_response(200, b'<html>alice</html>')) as mock_get:
+            assert gt._check_username(self.PLAIN_PLATFORM, 'alice', 5) == (
+                self.PLAIN_PLATFORM, 'https://y.test/alice', gt.STATUS_FOUND)
         assert mock_get.call_count == 1
+        assert mock_get.call_args.kwargs.get('method', 'GET') == 'GET'
 
-    def test_head_403_retries_with_get_and_finds_profile(self):
-        """有些站点对 HEAD 一律 403 而 GET 正常 —— 旧实现直接报「未找到」（假阴性）。"""
-        calls = []
+    def test_200_challenge_page_is_waf(self):
+        with patch.object(gt, 'safe_get', return_value=_real_response(200, _CF_CHALLENGE)):
+            assert gt._check_username(self.PLAIN_PLATFORM, 'alice', 5) == (self.PLAIN_PLATFORM, None, gt.STATUS_WAF)
 
-        def fake_get(url, **kw):
-            calls.append(kw.get('method', 'GET'))
-            if kw.get('method') == 'HEAD':
-                return _real_response(403)
-            return _real_response(200, b'<html>profile of alice</html>')
-
-        with patch.object(gt, 'safe_get', side_effect=fake_get):
-            _, url, st = gt._check_username(self.HEAD_PLATFORM, 'alice', 5)
-        assert calls == ['HEAD', 'GET']
-        assert st == gt.STATUS_FOUND
-        assert url == 'https://y.test/alice'
-
-    def test_head_503_retry_sees_challenge_body(self):
-        def fake_get(url, **kw):
-            if kw.get('method') == 'HEAD':
-                return _real_response(503)
-            return _real_response(503, _CF_CHALLENGE)
-
-        with patch.object(gt, 'safe_get', side_effect=fake_get):
-            _, url, st = gt._check_username(self.HEAD_PLATFORM, 'alice', 5)
-        assert st == gt.STATUS_WAF
-
-    def test_get_fallback_200_challenge_page_is_waf(self):
-        """HEAD 不支持（405）→ GET 回退拿到 200 的拦截页，不能当成「找到」。"""
-        def fake_get(url, **kw):
-            if kw.get('method') == 'HEAD':
-                return _real_response(405)
-            return _real_response(200, _CF_CHALLENGE)
-
-        with patch.object(gt, 'safe_get', side_effect=fake_get):
-            _, url, st = gt._check_username(self.HEAD_PLATFORM, 'alice', 5)
-        assert st == gt.STATUS_WAF
-        assert url is None
+    @pytest.mark.parametrize('final_url', [
+        'https://www.mercadolibre.com.ar/gz/account-verification?go=x', 'https://passport.weibo.com/visitor/visitor?a=enter'])
+    def test_being_sent_to_a_verification_page_is_waf(self, final_url):
+        resp = _real_response(200, b'<html>Hola</html>')
+        resp.url = final_url
+        with patch.object(gt, 'safe_get', return_value=resp):
+            assert gt._check_username(self.PLAIN_PLATFORM, 'alice', 5)[2] == gt.STATUS_WAF
 
     def test_waf_header_detection_ignores_unrelated_values(self):
         assert gt._has_waf_headers(_real_response(403, headers={'x-amzn-waf-action': 'captcha'}))
@@ -846,13 +833,6 @@ class TestWmnRulesNotInverted:
     v1.1.0 ~ v1.8.6 的构建脚本把两者接反，platforms.json 里 587 个平台对真实账号恒报
     「未找到」，对「不存在也回 200」的站点反而以最高可信度报「找到」。"""
 
-    def test_known_wmn_entries_have_correct_direction(self):
-        ext = {p.name: p for p in gt._load_platforms_json(gt._PLATFORMS_JSON)}
-        chess = ext['Chess.com']
-        assert chess.must_contain == (b'"player_id":',)   # 账号存在时接口返回的字段
-        assert chess.not_found == (b'"code":0',)          # 账号不存在时的错误体
-        assert ext['AtCoder'].not_found == (b'>404 page not found</h1>',)
-
     def test_must_contain_never_looks_like_a_not_found_message(self):
         """方向接反时最显眼的症状：「必须包含」里出现大量 'not found' 字样（修复前 200+ 条）。"""
         import re
@@ -862,14 +842,12 @@ class TestWmnRulesNotInverted:
         assert len(suspicious) <= 10, f'{len(suspicious)} 条规则疑似接反: {suspicious[:20]}'
 
     def test_existing_account_is_found_end_to_end(self):
-        """用修复后的 Chess.com 规则走一遍真实判定：存在 → 找到，不存在 → 未找到。"""
-        chess = next(p for p in gt._load_platforms_json(gt._PLATFORMS_JSON) if p.name == 'Chess.com')
-        exists = _real_response(200, b'{"player_id":1,"username":"alice"}')
-        missing = _real_response(200, b'{"code":0,"message":"User \\"zz\\" not found."}')
-        with patch.object(gt, 'safe_get', return_value=exists):
-            assert gt._check_username(chess, 'alice', 5)[2] == gt.STATUS_FOUND
-        with patch.object(gt, 'safe_get', return_value=missing):
-            assert gt._check_username(chess, 'zz', 5)[2] == gt.STATUS_NOT_FOUND
+        """用发布的 Instapaper 规则走一遍真实判定:存在 → 找到,不存在 → 未找到。"""
+        site = next(p for p in gt._load_platforms_json(gt._PLATFORMS_JSON) if p.name == 'Instapaper')
+        with patch.object(gt, 'safe_get', return_value=_real_response(200, b'{"username":"alice","is_private":false}')):
+            assert gt._check_username(site, 'alice', 5)[2] == gt.STATUS_FOUND
+        with patch.object(gt, 'safe_get', return_value=_real_response(200, b'{"error":"no such user"}')):
+            assert gt._check_username(site, 'zz', 5)[2] == gt.STATUS_NOT_FOUND
 
 
 # ------------------------------------------------------------------
@@ -2311,13 +2289,13 @@ class TestRunCli:
     def test_myip_network_failure_returns_1(self, capsys, monkeypatch):
         """v1.0.x 加固：myip 网络失败时 exit 1（之前 ip=None 仍 exit 0
         让 shell `spyeyes myip || handle` 误判成功）。"""
-        monkeypatch.setattr(gt, 'show_my_ip', lambda: None)
+        monkeypatch.setattr(gt, 'lookup_my_ip', lambda direct: {'ip': None, '_error': 'x'})
         args = self._make_args(command='myip', json=True, save=None)
         rc = gt.run_cli(args)
         assert rc == 1
 
     def test_myip_success_returns_0(self, capsys, monkeypatch):
-        monkeypatch.setattr(gt, 'show_my_ip', lambda: '1.2.3.4')
+        monkeypatch.setattr(gt, 'lookup_my_ip', lambda direct: {'ip': '192.0.2.1', 'proxied': None})
         args = self._make_args(command='myip', json=True, save=None)
         rc = gt.run_cli(args)
         assert rc == 0
@@ -4775,8 +4753,8 @@ class TestDomainEmailsI18n:
                 'demails.title', 'demails.summary', 'demails.no_results',
                 'demails.col_address', 'demails.col_sources',
                 'demails.col_page', 'demails.col_verified',
-                'demails.stage_passive', 'demails.stage_subdomain',
-                'demails.stage_crawl', 'demails.stage_guess',
+                'demails.stage_passive', 'demails.stage_collect',
+                'demails.subdomains_planned', 'demails.crawled', 'demails.stage_guess',
                 'demails.stage_smtp', 'demails.smtp_warn',
                 'prompt.input_demails', 'prompt.demails_subdomains',
                 'prompt.demails_guess', 'prompt.demails_verify']
@@ -4795,12 +4773,10 @@ class TestPhoneI18nKeys:
             assert k in gt.TRANSLATIONS['en'], f"Missing en: {k}"
             assert k in gt.TRANSLATIONS['zh'], f"Missing zh: {k}"
 
-    def test_carrier_label_now_block_aware(self):
-        """field.carrier 标签现在含'block'/'号段'词,不再是裸'Carrier'。"""
-        en = gt.TRANSLATIONS['en']['field.carrier']
-        zh = gt.TRANSLATIONS['zh']['field.carrier']
-        assert 'block' in en.lower(), f"en label not block-aware: {en}"
-        assert '号段' in zh, f"zh label not block-aware: {zh}"
+    def test_carrier_note_says_it_comes_from_the_number_range(self):
+        """运营商是按号段查的,携号转网后会不准 —— 必须告诉用户。"""
+        assert 'number range' in gt.TRANSLATIONS['en']['phone.mnp_note']
+        assert '号段' in gt.TRANSLATIONS['zh']['phone.mnp_note'] and '携号转网' in gt.TRANSLATIONS['zh']['phone.mnp_note']
 
 
 class TestUpgradeI18n:
@@ -6201,7 +6177,7 @@ class TestDomainEmailPageBudget:
     """回归:抓取目标数不设上限,又给每个目标保底 10 页 —— 60 个活跃子域 + --max-pages 200
     实际上限变成 610 页,「总页数预算」形同虚设。"""
 
-    def _run(self, monkeypatch, n_subdomains, max_pages):
+    def _run(self, monkeypatch, n_subdomains, max_pages, **kw):
         for name in gt.DOMAIN_EMAIL_SOURCES:
             monkeypatch.setitem(gt.DOMAIN_EMAIL_SOURCES, name, lambda d: set())
         monkeypatch.setattr(gt, 'HAS_DNS', True)
@@ -6210,33 +6186,60 @@ class TestDomainEmailPageBudget:
             for i in range(n_subdomains)]})
         seen: dict = {}
 
-        def fake_crawl(target, **kw):
-            seen[target] = kw['max_pages']
-            return {'emails': set(), 'page_map': {}, 'pages_crawled': kw['max_pages'],
+        def fake_crawl(target, *, max_pages, page_limit, **kw):
+            used = 0
+            while used < min(max_pages, page_limit(used)):      # 与真实爬虫一样,每爬一页问一次预算
+                used += 1
+            seen[target] = used
+            return {'emails': set(), 'page_map': {}, 'pages_crawled': used,
                     'sitemap_found': False, 'robots_disallows': 0}
 
         monkeypatch.setattr(gt, '_crawl_domain_for_emails', fake_crawl)
-        out = gt.enumerate_domain_emails('example.com', max_pages=max_pages, show_progress=False)
+        out = gt.enumerate_domain_emails('example.com', max_pages=max_pages, show_progress=False, **kw)
         return seen, out['_stats']
 
-    def test_total_pages_never_exceed_budget(self, monkeypatch):
+    def test_main_site_gets_half_and_the_total_never_exceeds_the_budget(self, monkeypatch):
+        """回归:预算在 20 个目标之间平分,主站只有 10 页 —— 邮箱大多就写在主站上。"""
         seen, stats = self._run(monkeypatch, n_subdomains=60, max_pages=200)
-        assert sum(seen.values()) <= 200
-        assert len(seen) == 20                       # 200 // 每目标至少 10 页
-        assert 'example.com' in seen                 # 主域始终保留
-        assert stats['targets_skipped'] == 41        # 61 个目标里没爬的
-        assert stats['pages_crawled'] <= 200
+        assert seen == {'example.com': 100, **{f's{i:02d}.example.com': 10 for i in range(10)}}
+        assert stats['targets_skipped'] == 50
+        assert stats['pages_crawled'] == 200
 
-    def test_few_targets_split_the_budget_evenly(self, monkeypatch):
+    def test_few_subdomains_share_the_other_half(self, monkeypatch):
         seen, stats = self._run(monkeypatch, n_subdomains=3, max_pages=200)
-        assert seen == {'example.com': 50, 's00.example.com': 50,
-                        's01.example.com': 50, 's02.example.com': 50}
+        assert seen == {'example.com': 101, 's00.example.com': 33, 's01.example.com': 33, 's02.example.com': 33}
         assert stats['targets_skipped'] == 0
 
+    def test_main_site_gets_everything_when_there_are_no_subdomains(self, monkeypatch):
+        assert self._run(monkeypatch, n_subdomains=0, max_pages=200)[0] == {'example.com': 200}
+        assert self._run(monkeypatch, n_subdomains=5, max_pages=200, include_subdomains=False)[0] == {'example.com': 200}
+
     def test_tiny_budget_goes_to_the_main_domain(self, monkeypatch):
-        seen, stats = self._run(monkeypatch, n_subdomains=5, max_pages=5)
+        seen, _ = self._run(monkeypatch, n_subdomains=5, max_pages=5)
         assert seen == {'example.com': 5}
-        assert stats['targets_skipped'] == 5
+
+    def test_failed_subdomain_search_does_not_stop_the_main_site(self, monkeypatch):
+        def boom(d, **kw):
+            raise RuntimeError('dns down')
+        for name in gt.DOMAIN_EMAIL_SOURCES:
+            monkeypatch.setitem(gt.DOMAIN_EMAIL_SOURCES, name, lambda d: set())
+        monkeypatch.setattr(gt, 'HAS_DNS', True)
+        monkeypatch.setattr(gt, 'enumerate_subdomains', boom)
+        monkeypatch.setattr(gt, '_crawl_domain_for_emails', lambda target, *, max_pages, page_limit, **kw: {
+            'emails': {'a@example.com'}, 'pages_crawled': page_limit(150)})
+        out = gt.enumerate_domain_emails('example.com', max_pages=200, show_progress=False)
+        assert [e['address'] for e in out['emails']] == ['a@example.com'] and out['_stats']['pages_crawled'] == 200
+
+    def test_which_subdomains_are_worth_crawling(self):
+        def sub(host, status=200, **kw):
+            return {'host': host, 'alive': True, 'http_status': status, 'a': ['192.0.2.1'], **kw}
+        subs = [sub('api.example.com'), sub('blog.example.com'), sub('www.example.com'), sub('example.com'),
+                sub('de.blog.example.com'), sub('support.example.com'), sub('secret.example.com', 403),
+                sub('mail-only.example.com', None), sub('shop.example.com', title='Hi'), sub('store.example.com', title='Hi'),
+                sub('apiary.example.com')]
+        assert gt._rank_crawl_targets(subs, 'example.com') == [
+            'support.example.com', 'apiary.example.com', 'blog.example.com', 'shop.example.com', 'de.blog.example.com',
+            'api.example.com']
 
     def test_failed_sources_are_reported_in_stats(self, monkeypatch):
         """顺带:记录了出错的数据源,却没写进返回结果(文档字符串里一直写着有)。"""
@@ -6280,30 +6283,32 @@ class TestShippedPlatformData:
     def ext(self):
         return gt._load_platforms_json(gt._PLATFORMS_JSON)
 
-    def test_xenforo_forums_carry_the_engine_absence_rules(self, ext):
-        """XenForo 论坛的地址形如 .../members/?username={}。以前这些条目的「必须包含」是
-        引擎指纹 xenforo(每页都有),「未找到标志」为空。"""
-        forums = [p for p in ext if p.url.endswith('/members/?username={}')]
-        assert len(forums) > 100
-        for p in forums:
-            assert p.not_found, p.name
-            assert p.must_contain != (b'xenforo',), p.name
-        # 绝大多数用的是引擎模板的标准提示(少数条目来自别的上游,带自己的规则)
-        standard = [p for p in forums if b'the requested page could not be found.' in p.not_found]
-        assert len(standard) > 150
+    def test_forum_software_fingerprint_is_not_used_as_evidence(self, ext):
+        """`XenForo`、`content="Discourse"` 每个页面都有,拿来当「账号存在」的证据就谁都算命中。"""
+        fingerprints = {b'xenforo', b'content="discourse"', b'phpbb', b'vbulletin'}
+        assert [p.name for p in ext if fingerprints & set(p.must_contain)] == []
 
-    def test_ucoz_sites_are_no_longer_status_code_only(self, ext):
-        """uCoz 站点(.../index/8-0-{})以前一条规则都没有。"""
-        sites = [p for p in ext if p.url.endswith('/index/8-0-{}')]
-        assert len(sites) > 500
-        assert all(p.not_found and p.must_contain for p in sites)
+    def test_most_entries_were_verified_with_real_accounts(self):
+        """没能实测的(被拦截、本机连不上)只能占少数,而且不许用来断言「没有这个用户」。"""
+        with open(gt._PLATFORMS_JSON, encoding='utf-8') as f:
+            raw = json.load(f)
+        unverified = [i['name'] for i in raw if i.get('unverified')]
+        assert 0 < len(unverified) < 0.3 * len(raw)
+        loaded = {p.name: p for p in gt._load_platforms_json(gt._PLATFORMS_JSON)}
+        assert all(loaded[n].hit_only for n in unverified if n in loaded)
+
+    def test_links_open_a_page_not_an_api(self, ext):
+        """结果里的链接是给人点开看的。"""
+        import re
+        api = re.compile(r'//[^/]*\bapi\.|/api/|/graphql|\.json$')
+        assert [p.url for p in ext if api.search(p.url)] == []
 
     def test_bare_co_domains_are_not_spanish(self, ext):
         import urllib.parse
         wrong = [p.name for p in ext if p.category == 'spanish'
                  and (urllib.parse.urlsplit(p.url.replace('{}', 'u')).hostname or '').endswith('.co')]
         assert wrong == []
-        assert next(p for p in ext if p.name == 'HuggingFace').category == 'code'
+        assert next(p for p in gt.PLATFORMS if 'huggingface.co' in p.url).category == 'code'
 
     def test_rutracker_url_has_no_leftover_placeholder(self, ext):
         assert next(p for p in ext if p.name == 'Rutracker').url == \
@@ -6323,12 +6328,12 @@ class TestShippedPlatformData:
             return int(re.search(r'\d{2,5}', gt.t(key)).group())
 
         assert shown('mode.full') == len(platforms)
-        assert shown('mode.quick') == len(platforms) - by_cat['other']
+        assert shown('mode.quick') == len(gt._popular_platforms()) == gt.QUICK_PLATFORM_COUNT
         assert shown('mode.cn_es') == by_cat['chinese'] + by_cat['spanish']
         assert shown('mode.code') == by_cat['code']
         help_text = gt.build_parser().format_help() + ''.join(
             a.format_help() for a in gt.build_parser()._subparsers._group_actions[0].choices.values())
-        assert f'~{len(platforms) - by_cat["other"]} vs {len(platforms)} platforms' in help_text
+        assert f'{gt.QUICK_PLATFORM_COUNT} best-known platforms (of {len(platforms)})' in ' '.join(help_text.split())
 
 
 class TestInteractiveSaveHonoursChosenFormat:

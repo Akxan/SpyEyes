@@ -3,9 +3,9 @@
 """
 SpyEyes —— All-in-One OSINT Toolkit (Bilingual: zh / en)
 
-  支持: IP / 本机 IP / 电话 / 用户名 (2963 平台) / WHOIS / MX / 邮箱
+  支持: IP / 本机 IP / 电话 / 用户名 (2795 平台) / WHOIS / MX / 邮箱
         + 用户名变形 / 递归扫描 / 8 种报告格式（v1.2.0：HTML / PDF / XMind / Graph 等，全部 i18n）
-  Features: IP / MyIP / Phone / Username (2963 platforms) / WHOIS / MX / Email
+  Features: IP / MyIP / Phone / Username (2795 platforms) / WHOIS / MX / Email
         + Permutations / Recursive scan / 8 report formats (v1.2.0: HTML / PDF / XMind / Graph, all i18n)
 
   https://github.com/Akxan/SpyEyes
@@ -30,24 +30,29 @@ import re
 import secrets
 import shutil
 import site
-# subprocess 仅用于调用 subfinder / pip / pipx:参数均为列表 + shell=False
+import socket
+import struct
+# subprocess 仅用于调用 subfinder / pip / pipx / 系统自带的路由表命令:参数均为列表 + shell=False
 import subprocess
 import sys
 import sysconfig
 import threading
 import time
 import urllib.parse
+import urllib.request
 import uuid as _uuid
 import zipfile as _zipfile
 from collections import Counter, deque
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, NamedTuple, Optional, Union
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, as_completed, wait
+from typing import Any, Callable, NamedTuple, Optional, Union
 
 import phonenumbers
 import requests
+import urllib3
 from phonenumbers.phonenumberutil import NumberParseException
 
 try:
+    import dns.message  # type: ignore
     import dns.resolver  # type: ignore
     HAS_DNS = True
 except ImportError:
@@ -445,7 +450,25 @@ TRANSLATIONS: dict = {
         'lang.changed':         'Language switched to English',
         # Section headers
         'section.ip':           'IP Address Info',
-        'section.my_ip':        'My IP Info',
+        'section.my_ip':        'My IP',
+        'myip.proxied':         'You are using a proxy or VPN. Websites see the proxy\'s IP, not your real one.',
+        'myip.leak_v6':         'IPv6 is bypassing your proxy or VPN: websites that support IPv6 can see your real network.',
+        'myip.no_proxy':        'No proxy or VPN in use. Websites see your real IP.',
+        'myip.proxy_unused':    'A proxy or VPN is running, but this lookup did not go through it. Websites may see your real IP.',
+        'myip.unknown':         'This is the IP websites see. Could not check whether it is your real one.',
+        'myip.unknown_via':     'A proxy or VPN is on, and this is the IP websites see. Your real IP was not looked up or could not be found.',
+        'myip.section_exit':    'What websites see',
+        'myip.section_real':    'Your real IP',
+        'myip.section_public':  'Public IP',
+        'myip.section_v6':      'IPv6',
+        'myip.section_local':   'This computer',
+        'myip.address':         'IP',
+        'myip.isp':             'Network',
+        'myip.lan':             'LAN address',
+        'myip.interface':       'Interface',
+        'myip.via':             'Proxy type',
+        'myip.via_tun':         'VPN / TUN (virtual network interface)',
+        'myip.via_system':      'System proxy or proxy environment variable',
         'section.phone':        'Phone Number Info',
         'section.username':     'Username Scan Results',
         'section.whois':        'WHOIS Lookup',
@@ -455,43 +478,40 @@ TRANSLATIONS: dict = {
         'section.history':      'Recent Queries',
         # IP fields
         'field.target_ip':      'Target IP',
-        'field.ip_type':        'IP Type',
         'field.country':        'Country',
-        'field.country_code':   'Country Code',
         'field.city':           'City',
-        'field.continent':      'Continent',
         'field.region':         'Region',
-        'field.latitude':       'Latitude',
-        'field.longitude':      'Longitude',
         'field.maps':           'Google Maps',
-        'field.is_eu':          'Is EU',
-        'field.postal':         'Postal',
-        'field.calling_code':   'Calling Code',
-        'field.capital':        'Capital',
-        'field.flag':           'Flag',
+        'field.is_eu':          'In the EU',
+        'field.coordinates':    'Coordinates',
+        'field.postal':         'Postal code',
         'field.asn':            'ASN',
         'field.org':            'Organization',
         'field.isp':            'ISP',
         'field.domain':         'Domain',
-        'field.timezone_id':    'Timezone ID',
-        'field.timezone_abbr':  'Timezone Abbr',
-        'field.utc_offset':     'UTC Offset',
         # Phone fields
-        'field.location':       'Location',
-        'field.region_code':    'Region Code',
+        'ip.section_place':     'Location',
+        'ip.section_network':   'Network',
+        'field.net_kind':       'Used by',
+        'ip.net_hosting':       'Data center / hosting provider',
+        'ip.net_isp':           'Internet provider (home or mobile users)',
+        'ip.net_business':      'Business',
+        'ip.net_education':     'School or university',
+        'field.location':       'Area',
         'field.timezone':       'Timezone',
-        'field.carrier':        'Carrier (block-allocated)',
-        'field.carrier_realtime': 'Carrier (realtime HLR)',
-        'phone.mnp_note':       'Block-allocated carrier — actual carrier may differ if number was ported (MNP)',
-        'phone.realtime_hint':  'Set SPYEYES_PHONE_API_KEY=numverify:YOUR_KEY for realtime carrier lookup',
+        'field.carrier':        'Carrier',
+        'field.carrier_realtime': 'Carrier now',
+        'phone.valid':          'This is a valid number',
+        'phone.invalid':        'Not a valid number: the length is plausible, but no such number range is in use',
+        'phone.section_number': 'Number',
+        'phone.section_origin': 'Origin',
+        'phone.mnp_note':       'The carrier is the one the number range was first assigned to; a ported number may be with another one now.',
+        'phone.realtime_hint':  'To look up the current carrier, set SPYEYES_PHONE_API_KEY=numverify:YOUR_KEY',
         'phone.realtime_failed': 'Realtime carrier lookup failed: {err}',
-        'field.is_valid':       'Valid Number',
-        'field.is_possible':    'Possible Number',
-        'field.intl_format':    'International Format',
-        'field.mobile_dial':    'Mobile Dial Format',
-        'field.original_num':   'Original Number',
-        'field.e164_format':    'E.164 Format',
-        'field.number_type':    'Number Type',
+        'field.intl_format':    'International',
+        'field.mobile_dial':    'Dial locally',
+        'field.e164_format':    'E.164',
+        'field.number_type':    'Type',
         # Phone types
         'phone.mobile':         'Mobile phone',
         'phone.fixed':          'Fixed-line phone',
@@ -539,7 +559,6 @@ TRANSLATIONS: dict = {
         'field.syntax_valid':   'Format valid',
         'field.mx_valid':       'MX valid',
         # Misc messages
-        'msg.your_ip':          'Your IP address',
         'msg.scan_summary':     'Scanned {total} platforms, found {found}:',
         'msg.not_found':        'Not found',
         'msg.unknown':          '(unknown)',
@@ -611,14 +630,14 @@ TRANSLATIONS: dict = {
         'demails.col_sources':        'Sources',
         'demails.col_page':           'First seen at',
         'demails.col_verified':       'Verified',
-        'demails.stage_passive':      'Stage 1/4: Passive sources (crt.sh / WHOIS / Bing / DDG / Wayback / GitHub) ...',
-        'demails.stage_subdomain':    'Stage 2/4: Discovering alive subdomains to crawl ...',
-        'demails.stage_crawl':        'Stage 3/4: Deep-crawling {n} target(s) (robots.txt + sitemap.xml + BFS) ...',
-        'demails.stage_guess':        'Stage 3.5/4: Generating pattern emails from provided names ...',
-        'demails.stage_smtp':         'Stage 4/4: SMTP verification of {n} candidates (HIGH-PROFILE) ...',
+        'demails.stage_passive':      'Querying public sources ...',
+        'demails.stage_collect':      'Querying public sources, crawling the main site and looking for subdomains ...',
+        'demails.subdomains_planned': '{n} subdomain(s) that open in a browser will be crawled too',
+        'demails.crawled':            'Crawled {target}: {pages} page(s), {emails} email(s)',
+        'demails.stage_guess':        'Generating likely addresses from the names you gave ...',
+        'demails.stage_smtp':         'Checking {n} address(es) with the mail servers ...',
         'demails.smtp_warn':          'SMTP verification connects to target MX servers — only run on domains you own or have authorization to test',
         'demails.found_emails':       'emails',
-        'demails.target_count':       'crawl targets',
         'demails.pattern_emails':     'pattern emails generated',
         'demails.section_passive':    'From passive sources (crt.sh / WHOIS / search engines / Wayback / GitHub)',
         'demails.section_crawl':      'From deep crawl',
@@ -642,7 +661,7 @@ TRANSLATIONS: dict = {
         'whois.redacted':       '(hidden by privacy protection)',
         'whois.proxy':          '{name} (privacy service, not the real owner)',
         'whois.self_hosted':    'Self-hosted ({domain})',
-        'whois.no_mail':        'No mail service (no MX records)',
+        'whois.no_mail':        'None (the domain does not receive email)',
         'whois.private_ip':     'Private / reserved address',
         'whois.cdn_note':       '{name} (the servers listed are its nodes; the origin server is hidden)',
         'whois.dnssec_on':      'Enabled',
@@ -651,6 +670,7 @@ TRANSLATIONS: dict = {
         'err.dns_failed':       'DNS lookup failed: {e}',
         'err.nxdomain':         'Domain does not exist: {domain}',
         'err.no_mx':            '{domain} has no MX records',
+        'err.null_mx':          '{domain} declares that it does not accept email (null MX record)',
         'err.email_format':     'Invalid email format',
         'err.query_failed':     'Query failed: {msg}',
         'err.empty_input':      'Input is empty',
@@ -658,16 +678,23 @@ TRANSLATIONS: dict = {
         'err.username_too_long': 'Username too long (max {max} chars) — ReDoS protection',
         'err.username_invalid_chars': 'Username contains invalid characters (URL metachars / dots)',
         'err.invalid_ip':       'Invalid IP address: {ip}',
+        'err.ip_not_public':    '{ip} is {kind} — it has no location or owner on the public internet',
+        'ip.kind_loopback':     'a loopback address (this computer itself)',
+        'ip.kind_private':      'a private address (used inside a local network)',
+        'ip.kind_link_local':   'a link-local address (self-assigned when no router answers)',
+        'ip.kind_cgnat':        "a carrier-grade NAT address (used inside an ISP's network)",
+        'ip.kind_multicast':    'a multicast address',
+        'ip.kind_reserved':     'a reserved address',
         'err.invalid_domain':   'Invalid domain: {domain}',
         'err.phone_invalid':    'Phone number is not a possible number',
         'err.save_failed':      'Failed to save to {target}: {err}',
         'msg.found':            'found',
         'msg.no_history':       '(no history yet — run a query first)',
         'mode.title':           'Scan mode:',
-        'mode.quick':           'Quick   (~1301 platforms, ~14s)  [recommended]',
-        'mode.full':            'Full    (~2963 platforms, ~30s)',
-        'mode.cn_es':           'Chinese + Spanish only (~78 platforms, ~6s)',
-        'mode.code':            'Code platforms only (~104 platforms, ~3s)',
+        'mode.quick':           'Quick   (700 best-known platforms, ~10s)  [recommended]',
+        'mode.full':            'Full    (all 2795 platforms, ~30s)',
+        'mode.cn_es':           'Chinese + Spanish only (65 platforms, ~5s)',
+        'mode.code':            'Tech and code platforms only (327 platforms, ~7s)',
         'mode.prompt':          'Choose [1/2/3/4, default 1]: ',
         # v1.1.0 — Permutation / Recursive / PDF
         'permute.title':        'Username permutations:',
@@ -712,6 +739,7 @@ TRANSLATIONS: dict = {
         'report.error':           'Error',
         'report.username_scan':   'Username scan',
         'report.scan_summary':    'Scanned {total} platforms · Found {found} accounts',
+        'report.other':           'Other',
         'report.field':           'Field',
         'report.value':           'Value',
         'report.platform':        'Platform',
@@ -832,14 +860,15 @@ TRANSLATIONS: dict = {
         'msg.hits':                   '{n} hits',
         'msg.more':                   '... +{n} more',
         'username.note_label':        'note',
-        'username.note_waf':          '{n} blocked (WAF / rate limit)',
+        'username.note_waf':          '{n} gave no answer (bot wall, rate limit or login required)',
         'username.note_skipped':      '{n} skipped (regex)',
-        'username.note_neterr':       '{n} network errors',
+        'username.note_neterr':       '{n} unreachable or down',
         'username.tag_waf':           '[ blocked ]',
         'username.note_unverifiable': '{n} unverifiable (site says "exists" for any name)',
         'username.tag_unverifiable':  '[ unverifiable ]',
         'username.tag_skipped':       '[ skipped ]',
-        'username.tag_neterr':        '[ network error ]',
+        'username.tag_neterr':        '[ unreachable ]',
+        'username.same_person':       'A match means the username is taken there, not that it is the same person. Open the page to check.',
         'warn.quick_ignored':         '--quick ignored when --category is set',
         'report.variations_scanned':  '{n} variations scanned',
         'subdomain.source_error_tag': 'error',
@@ -902,7 +931,25 @@ TRANSLATIONS: dict = {
         'lang.cancel':          '返回 / Back',
         'lang.changed':         '已切换为中文',
         'section.ip':           'IP 地址信息',
-        'section.my_ip':        '本机 IP 信息',
+        'section.my_ip':        '本机 IP',
+        'myip.proxied':         '正在使用代理或 VPN:网站看到的是代理的 IP,不是你的真实 IP。',
+        'myip.leak_v6':         'IPv6 没有走代理:支持 IPv6 的网站能看到你的真实网络。',
+        'myip.no_proxy':        '没有使用代理或 VPN,网站看到的就是你的真实 IP。',
+        'myip.proxy_unused':    '代理或 VPN 开着,但这次查询没有走代理,网站可能看到你的真实 IP。',
+        'myip.unknown':         '这是网站看到的 IP。没能查出它是不是你的真实 IP。',
+        'myip.unknown_via':     '代理或 VPN 开着,这是网站看到的 IP。真实 IP 没有查询或没查到。',
+        'myip.section_exit':    '网站看到的',
+        'myip.section_real':    '你的真实 IP',
+        'myip.section_public':  '公网 IP',
+        'myip.section_v6':      'IPv6',
+        'myip.section_local':   '这台电脑',
+        'myip.address':         'IP',
+        'myip.isp':             '运营商',
+        'myip.lan':             '局域网地址',
+        'myip.interface':       '网卡',
+        'myip.via':             '代理方式',
+        'myip.via_tun':         'VPN / TUN(虚拟网卡)',
+        'myip.via_system':      '系统代理或环境变量',
         'section.phone':        '电话号码信息',
         'section.username':     '用户名扫描结果',
         'section.whois':        'WHOIS 查询',
@@ -911,41 +958,38 @@ TRANSLATIONS: dict = {
         'section.subdomain':    '子域名枚举',
         'section.history':      '最近查询',
         'field.target_ip':      '目标 IP',
-        'field.ip_type':        'IP 类型',
         'field.country':        '国家',
-        'field.country_code':   '国家代码',
         'field.city':           '城市',
-        'field.continent':      '大洲',
         'field.region':         '地区',
-        'field.latitude':       '纬度',
-        'field.longitude':      '经度',
         'field.maps':           '谷歌地图',
         'field.is_eu':          '是否欧盟',
+        'field.coordinates':    '坐标',
         'field.postal':         '邮编',
-        'field.calling_code':   '国际区号',
-        'field.capital':        '首都',
-        'field.flag':           '国旗',
         'field.asn':            'ASN',
         'field.org':            '组织',
         'field.isp':            'ISP',
         'field.domain':         '域名',
-        'field.timezone_id':    '时区 ID',
-        'field.timezone_abbr':  '时区缩写',
-        'field.utc_offset':     'UTC 偏移',
+        'ip.section_place':     '位置',
+        'ip.section_network':   '网络',
+        'field.net_kind':       '用途',
+        'ip.net_hosting':       '机房 / 托管服务商',
+        'ip.net_isp':           '宽带运营商（家庭或手机用户）',
+        'ip.net_business':      '企业',
+        'ip.net_education':     '学校',
         'field.location':       '归属地',
-        'field.region_code':    '地区代码',
         'field.timezone':       '时区',
-        'field.carrier':        '运营商(号段所属)',
-        'field.carrier_realtime': '运营商(实时 HLR)',
-        'phone.mnp_note':       '号段原始分配方;实际运营商可能因携号转网(MNP)与此不同',
-        'phone.realtime_hint':  '设置 SPYEYES_PHONE_API_KEY=numverify:YOUR_KEY 启用实时运营商查询',
+        'field.carrier':        '运营商',
+        'field.carrier_realtime': '当前运营商',
+        'phone.valid':          '这是一个有效的号码',
+        'phone.invalid':        '号码无效：位数说得通，但没有启用过这样的号段',
+        'phone.section_number': '号码',
+        'phone.section_origin': '归属',
+        'phone.mnp_note':       '运营商按号段最初分配给谁来判断，携号转网之后实际可能是另一家。',
+        'phone.realtime_hint':  '想查当前实际的运营商，设置 SPYEYES_PHONE_API_KEY=numverify:YOUR_KEY',
         'phone.realtime_failed': '实时运营商查询失败:{err}',
-        'field.is_valid':       '是否有效号码',
-        'field.is_possible':    '是否可能号码',
         'field.intl_format':    '国际格式',
-        'field.mobile_dial':    '移动拨号格式',
-        'field.original_num':   '原始号码',
-        'field.e164_format':    'E.164 格式',
+        'field.mobile_dial':    '国内拨打',
+        'field.e164_format':    'E.164',
         'field.number_type':    '号码类型',
         'phone.mobile':         '移动电话',
         'phone.fixed':          '固定电话',
@@ -990,7 +1034,6 @@ TRANSLATIONS: dict = {
         'field.email':          '邮箱',
         'field.syntax_valid':   '格式合法',
         'field.mx_valid':       'MX 有效',
-        'msg.your_ip':          '你的 IP 地址',
         'msg.scan_summary':     '共扫描 {total} 个平台，命中 {found} 个：',
         'msg.not_found':        '未找到',
         'msg.unknown':          '(未知)',
@@ -1061,14 +1104,14 @@ TRANSLATIONS: dict = {
         'demails.col_sources':        '来源',
         'demails.col_page':           '首次出现页面',
         'demails.col_verified':       '已验证',
-        'demails.stage_passive':      '阶段 1/4:被动数据源(crt.sh / WHOIS / Bing / DDG / Wayback / GitHub)...',
-        'demails.stage_subdomain':    '阶段 2/4:发现可爬取的活跃子域名 ...',
-        'demails.stage_crawl':        '阶段 3/4:深度爬取 {n} 个目标(robots.txt + sitemap.xml + BFS)...',
-        'demails.stage_guess':        '阶段 3.5/4:从提供的姓名生成模式邮箱 ...',
-        'demails.stage_smtp':         '阶段 4/4:SMTP 验证 {n} 个候选(高调动作)...',
+        'demails.stage_passive':      '正在查公开数据源 ...',
+        'demails.stage_collect':      '正在查公开数据源、爬主站、找子域名 ...',
+        'demails.subdomains_planned': '另外爬 {n} 个能打开的子域名',
+        'demails.crawled':            '已爬 {target}：{pages} 页，{emails} 个邮箱',
+        'demails.stage_guess':        '正在按提供的姓名生成常见写法 ...',
+        'demails.stage_smtp':         '正在向邮件服务器核实 {n} 个地址 ...',
         'demails.smtp_warn':          'SMTP 验证会连接目标 MX 服务器 — 仅对自己拥有或获得授权的域使用',
         'demails.found_emails':       '个邮箱',
-        'demails.target_count':       '个爬取目标',
         'demails.pattern_emails':     '个模式邮箱生成',
         'demails.section_passive':    '来自被动数据源(crt.sh / WHOIS / 搜索引擎 / Wayback / GitHub)',
         'demails.section_crawl':      '来自深度爬取',
@@ -1091,7 +1134,7 @@ TRANSLATIONS: dict = {
         'whois.redacted':       '(已隐藏：隐私保护)',
         'whois.proxy':          '{name}（隐私代理，不是真正的所有人）',
         'whois.self_hosted':    '自建（{domain}）',
-        'whois.no_mail':        '未开通邮箱（没有 MX 记录）',
+        'whois.no_mail':        '未开通邮箱（这个域名不收邮件）',
         'whois.private_ip':     '内网 / 保留地址',
         'whois.cdn_note':       '{name}（上面的服务器是它的节点，真实源站被隐藏）',
         'whois.dnssec_on':      '已启用',
@@ -1100,6 +1143,7 @@ TRANSLATIONS: dict = {
         'err.dns_failed':       'DNS 查询失败：{e}',
         'err.nxdomain':         '域名不存在：{domain}',
         'err.no_mx':            '{domain} 没有 MX 记录',
+        'err.null_mx':          '{domain} 声明了不接收邮件（空 MX 记录）',
         'err.email_format':     '邮箱格式不合法',
         'err.query_failed':     '查询失败：{msg}',
         'err.empty_input':      '输入为空',
@@ -1107,16 +1151,23 @@ TRANSLATIONS: dict = {
         'err.username_too_long': '用户名过长（最多 {max} 字符）— ReDoS 防护',
         'err.username_invalid_chars': '用户名含非法字符（URL 元字符 / 点号）',
         'err.invalid_ip':       'IP 地址不合法：{ip}',
+        'err.ip_not_public':    '{ip} 是{kind}，不在公网上使用，没有归属地',
+        'ip.kind_loopback':     '本机回环地址',
+        'ip.kind_private':      '内网地址（局域网内部用）',
+        'ip.kind_link_local':   '链路本地地址（没连上路由器时自动分配的）',
+        'ip.kind_cgnat':        '运营商内网地址（CGNAT）',
+        'ip.kind_multicast':    '组播地址',
+        'ip.kind_reserved':     '保留地址',
         'err.invalid_domain':   '域名格式不合法：{domain}',
         'err.phone_invalid':    '号码格式不可解析',
         'err.save_failed':      '无法保存到 {target}：{err}',
         'msg.found':            '已命中',
         'msg.no_history':       '（暂无历史 —— 先跑一次查询试试）',
         'mode.title':           '扫描模式:',
-        'mode.quick':           '快速   (约 1301 平台, ~14 秒)  [推荐]',
-        'mode.full':            '完整   (全部 2963 平台, ~30 秒)',
-        'mode.cn_es':           '仅中文 + 西语圈 (约 78 平台, ~6 秒)',
-        'mode.code':            '仅代码平台 (约 104 平台, ~3 秒)',
+        'mode.quick':           '快速   (700 个知名平台, 约 10 秒)  [推荐]',
+        'mode.full':            '完整   (全部 2795 个平台, 约 30 秒)',
+        'mode.cn_es':           '只查中文和西语圈 (65 个平台, 约 5 秒)',
+        'mode.code':            '只查技术和代码类 (327 个平台, 约 7 秒)',
         'mode.prompt':          '请选择 [1/2/3/4, 默认 1]: ',
         # v1.1.0 —— 用户名变形 / 递归扫描 / PDF
         'permute.title':        '用户名变形：',
@@ -1161,6 +1212,7 @@ TRANSLATIONS: dict = {
         'report.error':           '错误',
         'report.username_scan':   '用户名扫描',
         'report.scan_summary':    '共扫描 {total} 个平台 · 命中 {found} 个账号',
+        'report.other':           '其它',
         'report.field':           '字段',
         'report.value':           '值',
         'report.platform':        '平台',
@@ -1280,14 +1332,15 @@ TRANSLATIONS: dict = {
         'msg.hits':                   '命中 {n} 个',
         'msg.more':                   '... 另有 {n} 个',
         'username.note_label':        '提示',
-        'username.note_waf':          '{n} 个被拦截(WAF / 限流)',
+        'username.note_waf':          '{n} 个没有回答(反爬拦截、限流或要求登录)',
         'username.note_skipped':      '{n} 个跳过(格式不符)',
-        'username.note_neterr':       '{n} 个网络错误',
+        'username.note_neterr':       '{n} 个连不上或出了故障',
         'username.tag_waf':           '[ 被拦截 ]',
         'username.note_unverifiable': '{n} 个无法确认(该站对任何用户名都显示存在)',
         'username.tag_unverifiable':  '[ 无法确认 ]',
         'username.tag_skipped':       '[ 已跳过 ]',
-        'username.tag_neterr':        '[ 网络错误 ]',
+        'username.tag_neterr':        '[ 连不上 ]',
+        'username.same_person':       '命中只说明该网站有这个用户名,不代表是同一个人,请点开主页核对。',
         'warn.quick_ignored':         '已指定 --category,--quick 被忽略',
         'report.variations_scanned':  '共扫描 {n} 个变形',
         'subdomain.source_error_tag': '错误',
@@ -1630,9 +1683,26 @@ def display_width(s: str) -> int:
     return width
 
 
+def _wrap_words(text: str, width: int) -> list[str]:
+    """按显示宽度折行,只在空格处断开 —— 网址、域名不能从中间拆开,否则没法复制。"""
+    lines = ['']
+    for word in text.split(' '):
+        joined = f'{lines[-1]} {word}' if lines[-1] else word
+        if lines[-1] and display_width(joined) > width:
+            lines.append(word)
+        else:
+            lines[-1] = joined
+    return lines
+
+
 def print_field(label: str, value: Any, *, width: int = 20, indent: str = ' ') -> None:
     pad = max(0, width - display_width(label))
-    display_value = '' if value is None else value
+    display_value = '' if value is None else _report_value(value) if isinstance(value, bool) else str(value)
+    if sys.stdout.isatty():         # 一行放不下时续行与值对齐;输出到管道 / 文件时保持一行,方便脚本处理
+        start = display_width(indent) + max(width, display_width(label)) + 3
+        room = shutil.get_terminal_size().columns - start
+        if room >= 20:
+            display_value = f"\n{' ' * start}".join(_wrap_words(display_value, room))
     print(f"{indent}{Color.Wh}{label}{' ' * pad} :{Color.Gr} {display_value}{Color.Reset}")
 
 
@@ -1647,6 +1717,22 @@ def clear_screen() -> None:
 # ====================================================================
 # 核心查询：IP
 # ====================================================================
+def _special_ip_kind(ip: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> Optional[str]:
+    """不在公网上使用的地址属于哪一类(翻译 key);公网地址返回 None。"""
+    if ip.is_loopback:
+        return 'ip.kind_loopback'
+    if ip.is_multicast:
+        return 'ip.kind_multicast'
+    if ip.is_link_local:
+        return 'ip.kind_link_local'
+    if ip.version == 4 and ip in ipaddress.ip_network('100.64.0.0/10'):
+        return 'ip.kind_cgnat'
+    private = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16') if ip.version == 4 else ('fc00::/7',)
+    if any(ip in ipaddress.ip_network(net) for net in private):
+        return 'ip.kind_private'
+    return None if ip.is_global else 'ip.kind_reserved'
+
+
 def track_ip(ip: str) -> dict:
     # 空输入会让 ipwho.is 返回调用方自己的 IP，这是误导性行为，必须早返回
     ip = (ip or '').strip()
@@ -1662,6 +1748,8 @@ def track_ip(ip: str) -> dict:
     # → safe_get 返回 None → 用户得到「网络错误」误导。直接拒绝。
     if isinstance(parsed_ip, ipaddress.IPv6Address) and parsed_ip.scope_id:
         return {'_error': t('err.invalid_ip', ip=ip)}
+    if kind := _special_ip_kind(parsed_ip):
+        return {'_error': t('err.ip_not_public', ip=ip, kind=t(kind))}
     resp = safe_get(f"https://ipwho.is/{ip}")
     if resp is None:
         return {'_error': t('err.network')}
@@ -1672,15 +1760,232 @@ def track_ip(ip: str) -> dict:
     if not isinstance(data, dict):
         return {'_error': t('err.non_json')}
     if data.get('success') is False:
-        return {'_error': data.get('message', t('err.unknown_api'))}
+        return {'_error': str(data.get('message') or t('err.unknown_api'))}
     return data
 
 
-def show_my_ip() -> Optional[str]:
-    resp = safe_get('https://api.ipify.org/')
+# ---- 本机 IP:开着代理 / VPN 时,普通请求只能看到代理的出口。要拿到真实 IP,得把连接绑定到物理网卡,
+# 绕过虚拟网卡和系统代理(实测:TUN 模式下只是「不用系统代理」仍会被接管)。
+_TUNNEL_NAME_RE = re.compile(r'(?:utun|tun|tap|wg|ppp|ipsec|zt|tailscale|nordlynx|proton|mullvad|gpd|cscotun|awdl|llw|lo)\w*', re.I)
+_FAKE_IP_NET = ipaddress.ip_network('198.18.0.0/15')    # 代理软件 TUN / fake-ip 模式习惯用的地址段
+_STUN_SERVERS = (('stun.cloudflare.com', 3478), ('stun.l.google.com', 19302), ('stun.miwifi.com', 3478))
+_DIRECT_TIMEOUT = 5.0
+
+
+class _Route(NamedTuple):
+    """一张能直接上网的物理网卡。options 是让套接字只走这张网卡的设置(Windows 上改为绑定来源地址 source)。"""
+    name: str
+    options: tuple = ()
+    source: str = ''
+
+
+def _run_quiet(cmd: list) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def _physical_routes() -> list:
+    """有默认路由的物理网卡(排除 VPN / 代理的虚拟网卡),按系统给出的顺序。拿不到时返回空列表。"""
+    if sys.platform == 'win32':
+        # 0.0.0.0  0.0.0.0  网关  本机地址  跃点数;虚拟网卡的网关一栏是 On-link,不是地址
+        table = _run_quiet(['route', 'print', '-4'])
+        found = re.findall(r'^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+[\d.]+\s+([\d.]+)\s', table, re.M)
+        return [_Route(ip, source=ip) for ip in dict.fromkeys(found) if ipaddress.ip_address(ip) not in _FAKE_IP_NET]
+    if sys.platform.startswith('linux'):
+        try:
+            with open('/proc/net/route', encoding='ascii', errors='replace') as f:
+                names = [line.split()[0] for line in f.readlines()[1:] if line.split()[1:2] == ['00000000']]
+        except OSError:
+            names = []
+    else:
+        lines = [line.split() for line in _run_quiet(['netstat', '-rn', '-f', 'inet']).splitlines()]
+        names = [line[3] for line in lines if line[:1] == ['default'] and len(line) > 3]
+    routes = []
+    for name in dict.fromkeys(names):
+        if _TUNNEL_NAME_RE.fullmatch(name):
+            continue
+        try:
+            option = ((socket.SOL_SOCKET, 25, name.encode() + b'\0') if sys.platform.startswith('linux')      # SO_BINDTODEVICE
+                      else (socket.IPPROTO_IP, 25, struct.pack('I', socket.if_nametoindex(name))))           # IP_BOUND_IF
+        except OSError:
+            continue
+        routes.append(_Route(name, (option,)))
+    return routes
+
+
+def _direct_udp(route: _Route, host: str, port: int) -> socket.socket:
+    """走指定物理网卡的 UDP 套接字,已连接到对方(只收得到对方的回包)。"""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(2.0)
+        for option in route.options:
+            sock.setsockopt(*option)
+        if route.source:
+            sock.bind((route.source, 0))
+        sock.connect((host, port))
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def _direct_resolve(route: _Route, host: str) -> str:
+    """不经代理解析域名 → IPv4。先问系统;代理软件返回假地址(fake-ip)时,直接向公共 DNS 查询。查不到返回空串。"""
+    try:
+        ip = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        if ipaddress.ip_address(ip) not in _FAKE_IP_NET:
+            return str(ip)
+    except (OSError, ValueError):
+        pass
+    if not HAS_DNS:
+        return ''
+    for server in ('1.1.1.1', '8.8.8.8', '223.5.5.5'):
+        try:
+            with _direct_udp(route, server, 53) as sock:
+                query = dns.message.make_query(host, 'A')
+                sock.send(query.to_wire())
+                answer = dns.message.from_wire(sock.recv(4096))
+            if answer.id == query.id:
+                for rrset in answer.answer:
+                    for item in rrset:
+                        if item.rdtype == dns.rdatatype.A:
+                            return str(item.address)
+        except (OSError, dns.exception.DNSException):
+            continue
+    return ''
+
+
+def _stun_ip(route: _Route) -> str:
+    """向 STUN 服务器(网络电话用来查自己公网地址的标准服务)问本机的公网 IPv4。查不到返回空串。"""
+    for host, port in _STUN_SERVERS:
+        ip = _direct_resolve(route, host)
+        if not ip:
+            continue
+        try:
+            with _direct_udp(route, ip, port) as sock:
+                ticket = os.urandom(12)
+                sock.send(struct.pack('!HHI', 0x0001, 0, 0x2112A442) + ticket)
+                reply = sock.recv(1024)
+        except OSError:
+            continue
+        found = _parse_stun(reply, ticket)
+        if found:
+            return found
+    return ''
+
+
+def _parse_stun(reply: bytes, ticket: bytes) -> str:
+    """STUN 回包 → 公网 IPv4。不是对这次请求的回答、或没有地址时返回空串。"""
+    if len(reply) < 20 or reply[:2] != b'\x01\x01' or reply[8:20] != ticket:
+        return ''
+    at = 20
+    while at + 4 <= len(reply):
+        kind, size = struct.unpack('!HH', reply[at:at + 4])
+        value = reply[at + 4:at + 4 + size]
+        if kind in (0x0001, 0x0020) and len(value) >= 8 and value[1] == 1:      # MAPPED / XOR-MAPPED-ADDRESS,IPv4
+            number = struct.unpack('!I', value[4:8])[0] ^ (0x2112A442 if kind == 0x0020 else 0)
+            return str(ipaddress.IPv4Address(number))
+        at += 4 + size + (-size % 4)
+    return ''
+
+
+def _direct_ip_info(route: _Route) -> dict:
+    """不经代理访问 ipwho.is,得到真实 IP 及归属地。查不到返回空字典。
+    不能改成「通过代理去查真实 IP 的归属地」:那样等于告诉对方这两个 IP 是同一个人。"""
+    host = 'ipwho.is'
+    ip = _direct_resolve(route, host)
+    if not ip:
+        return {}
+    try:
+        with urllib3.HTTPSConnectionPool(
+                ip, 443, server_hostname=host, assert_hostname=host, cert_reqs='CERT_REQUIRED', ca_certs=requests.utils.DEFAULT_CA_BUNDLE_PATH,
+                socket_options=list(route.options), source_address=(route.source, 0) if route.source else None,
+                timeout=urllib3.Timeout(connect=3.0, read=_DIRECT_TIMEOUT), retries=False) as pool:
+            data = json.loads(pool.request('GET', '/', headers={**DEFAULT_HEADERS, 'Host': host}).data)
+    except (OSError, ValueError, urllib3.exceptions.HTTPError):
+        return {}
+    return data if isinstance(data, dict) and data.get('success') is not False else {}
+
+
+def _exit_ip(url: str) -> str:
+    """从只返回一个 IP 的服务取本机出口 IP(走当前的网络设置,包括代理)。取不到返回空串。"""
+    resp = safe_get(url, timeout=6)
     if resp is None or resp.status_code != 200:
-        return None
-    return resp.text.strip()
+        return ''
+    try:
+        return str(ipaddress.ip_address(resp.text.strip()))
+    except ValueError:
+        return ''
+
+
+def _ip_brief(ip: str, info: dict) -> dict:
+    """归属地查询结果 → 本机 IP 报告用的几项。"""
+    raw = info.get('connection')
+    conn: dict = raw if isinstance(raw, dict) else {}
+    brief = {'ip': ip, 'country': info.get('country'), 'country_code': info.get('country_code'), 'region': info.get('region'),
+             'city': info.get('city'), 'isp': conn.get('isp') or conn.get('org'), 'asn': conn.get('asn')}
+    return {k: v for k, v in brief.items() if v not in (None, '')}
+
+
+def _proxy_hint(routes: list) -> str:
+    """看得出来的代理方式:'tun'(虚拟网卡)/ 'system'(系统代理或环境变量)/ ''。"""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(('8.8.8.8', 53))       # UDP connect 不发包,只是让系统选出网卡
+            used = sock.getsockname()[0]
+        if ipaddress.ip_address(used) in _FAKE_IP_NET or (routes and used not in {_lan_ip(r) for r in routes}):
+            return 'tun'
+    except (OSError, ValueError):
+        pass
+    return 'system' if any(k in urllib.request.getproxies() for k in ('http', 'https', 'all', 'socks')) else ''
+
+
+def _lan_ip(route: _Route) -> str:
+    """这张网卡在局域网里的地址。"""
+    try:
+        with _direct_udp(route, '8.8.8.8', 53) as sock:
+            return str(sock.getsockname()[0])
+    except OSError:
+        return ''
+
+
+def lookup_my_ip(direct: bool = True) -> dict:
+    """本机 IP。开着代理 / VPN 时分开给出「网站看到的」和「真实的」。
+
+    返回 {'ip': 出口 IP, 'proxied': True/False/None(看不出来), 'via': 'tun'/'system'/'',
+          'exit': {...归属}, 'real': {...归属}, 'ipv6': {...}, 'ipv6_leak': bool, 'lan_ip': …, 'interface': …}
+    direct=False 时不做绕过代理的直连查询(不想让真实 IP 碰到任何外部服务时用)。"""
+    routes = _physical_routes()[:3] if direct else []
+    with ThreadPoolExecutor(max_workers=4 + 2 * len(routes)) as ex:
+        v4 = ex.submit(lambda: _exit_ip('https://api.ipify.org/') or _exit_ip('https://checkip.amazonaws.com/'))
+        v6 = ex.submit(_exit_ip, 'https://api6.ipify.org/')
+        infos = [(r, ex.submit(_direct_ip_info, r), ex.submit(_stun_ip, r)) for r in routes]
+        exit_ip, ipv6 = v4.result(), v6.result()
+        exit_info = ex.submit(track_ip, exit_ip) if exit_ip else None
+        v6_info = ex.submit(track_ip, ipv6) if ipv6 else None
+        real: dict = {}
+        lan: tuple = ('', '')
+        for route, info, stun in infos:
+            found = info.result()
+            ip = str(found.get('ip') or '') or stun.result()
+            if ip and ':' not in ip:
+                real, lan = _ip_brief(ip, found), (route.name, _lan_ip(route))
+                break
+        out: dict = {'ip': exit_ip or ipv6 or None}
+        if not out['ip']:
+            out['_error'] = t('err.network')
+        out['proxied'] = None if not (real and exit_ip) else real['ip'] != exit_ip
+        out['via'] = _proxy_hint(routes)
+        out['exit'] = _ip_brief(exit_ip, exit_info.result()) if exit_info else {}
+        out['real'] = real
+        out['ipv6'] = _ip_brief(ipv6, v6_info.result()) if v6_info and v6.result() != exit_ip else {}
+    # IPv6 没跟着走代理:归属和真实网络相同,等于把真实位置告诉了支持 IPv6 的网站
+    out['ipv6_leak'] = bool(out['proxied'] and real.get('asn') and out['ipv6'].get('asn') == real['asn'])
+    if lan[1]:
+        out['interface'], out['lan_ip'] = lan
+    return out
 
 
 # ====================================================================
@@ -1783,10 +2088,16 @@ def track_phone(number: str, default_region: str = 'CN', *,
                      or carrier.name_for_number(parsed, 'en')
                      or t('msg.unknown'))
 
+    location = geocoder.description_for_number(parsed, lib_lang)
+    precise = geocoder.description_for_number(parsed, 'en')
+    country = geocoder.country_name_for_number(parsed, 'en')
+    if lib_lang == 'zh' and precise not in ('', country, location) and location == geocoder.country_name_for_number(parsed, 'zh'):
+        location = precise          # 中文数据只到国家一级(如美国号码),英文的精确到城市
     result: dict = {
-        'location':      geocoder.description_for_number(parsed, lib_lang) or t('msg.unknown'),
+        'location':      location or t('msg.unknown'),
+        'country':       country,
         'region_code':   phonenumbers.region_code_for_number(parsed) or t('msg.unknown'),
-        'timezones':     ', '.join(timezone.time_zones_for_number(parsed)) or t('msg.unknown'),
+        'timezones':     ', '.join(z for z in timezone.time_zones_for_number(parsed) if z != 'Etc/Unknown') or t('msg.unknown'),
         # carrier 现在明确是「号段所属」(block-allocated),carrier_note 提示用户
         'carrier':       block_carrier,
         'carrier_note':  t('phone.mnp_note'),
@@ -1822,269 +2133,224 @@ def track_phone(number: str, default_region: str = 'CN', *,
 # 核心查询：用户名扫描
 # ====================================================================
 class Platform(NamedTuple):
-    """单个社交/网站平台定义。"""
+    """单个社交/网站平台定义。
+
+    怎么算「有这个用户」:HTTP 200,并且响应里没有 not_found、有 must_contain(写了才要求)。
+    只有 404 / 410(以及 absent 里列的状态码)算「没有」;其它状态码是站点拒绝回答或出了故障,
+    不能当成「没有」—— 见 _check_username。
+    两种模式里都可以写 `{username}`,判定时换成要查的名字。"""
     name: str
-    url: str
+    url: str                  # 给人看的主页地址(结果、报告里的链接)
     category: str             # 用于分组显示，见 CATEGORY_ORDER
     not_found: tuple = ()     # 字节模式列表，命中其中之一即视为「未找到」
-    must_contain: tuple = ()  # 字节模式列表，至少命中一个才视为「找到」（更严格的检测）
+    must_contain: tuple = ()  # 字节模式列表，至少命中一个才视为「找到」
     regex_check: str = ''     # Sherlock 风格：username 必须匹配此正则才发请求；不匹配 = invalid
+    probe: str = ''           # 实际请求的地址(主页分辨不了真假时改问公开接口);空 = 直接请求 url
+    headers: tuple = ()       # 请求时额外带的头:((名, 值), …)
+    absent: tuple = ()        # 404 / 410 之外,该站用来表示「没有这个用户」的状态码
+    redirect: bool = False    # 用户不存在时会跳到一个不带用户名的地址(首页、列表页)
+    hit_only: bool = False    # 只有「有」可信;没查到可能只是没公开(如 Facebook 个人账号)
 
+
+# 精选平台:主流站点和中文 / 西语站点,手工维护,每一条都用真实账号和乱码名实测过。
+# 排在前面的先显示。主页分辨不了真假(登录墙、单页应用)的站点用 probe 改问它自己的公开接口。
+# 不收「地址里要的是数字编号而不是用户名」的站点(虎扑、牛客、简书……):按用户名永远查不到,
+# 报「未找到」就是误导。
+_CONSENT_COOKIE = (('Cookie', 'SOCS=CAI; CONSENT=YES+1'),)   # 跳过 YouTube 在欧盟的 Cookie 同意页
 
 PLATFORMS = [
     # ---- 代码与开发 / Code & Dev ----
-    Platform('GitHub',           'https://github.com/{}',                      'code', (b'not found', b'page-404')),
-    Platform('GitLab',           'https://gitlab.com/{}',                      'code', (b'page not found',)),
-    Platform('Bitbucket',        'https://bitbucket.org/{}',                   'code'),
-    Platform('Codeberg',         'https://codeberg.org/{}',                    'code'),
+    Platform('GitHub',           'https://github.com/{}',                      'code'),
+    Platform('GitLab',           'https://gitlab.com/{}',                      'code', (b'[]',),
+             probe='https://gitlab.com/api/v4/users?username={}'),
+    Platform('Bitbucket',        'https://bitbucket.org/{}/',                  'code'),
+    Platform('Codeberg',         'https://codeberg.org/{}',                    'code', probe='https://codeberg.org/{}.rss'),
     Platform('Sourcehut',        'https://sr.ht/~{}',                          'code'),
     Platform('DEV.to',           'https://dev.to/{}',                          'code'),
-    Platform('Hashnode',         'https://hashnode.com/@{}',                   'code'),
+    Platform('Hashnode',         'https://hashnode.com/@{}',                   'code', (b'user not found',)),
     Platform('HackerNews',       'https://news.ycombinator.com/user?id={}',    'code', (b'no such user',)),
     Platform('Lobsters',         'https://lobste.rs/u/{}',                     'code'),
-    Platform('LeetCode',         'https://leetcode.com/{}/',                   'code'),
-    Platform('Codeforces',       'https://codeforces.com/profile/{}',          'code'),
+    Platform('LeetCode',         'https://leetcode.com/u/{}/',                 'code', must_contain=(b'"matcheduser":{',),
+             probe='https://leetcode.com/graphql?query=query%7BmatchedUser(username:%22{}%22)%7Busername%7D%7D',
+             headers=(('Referer', 'https://leetcode.com/'),)),
+    Platform('Codeforces',       'https://codeforces.com/profile/{}',          'code',
+             probe='https://codeforces.com/api/user.info?handles={}', absent=(400,)),
     Platform('AtCoder',          'https://atcoder.jp/users/{}',                'code'),
-    Platform('HackerRank',       'https://www.hackerrank.com/{}',              'code'),
+    Platform('HackerRank',       'https://www.hackerrank.com/{}',              'code', (b'something went wrong',)),
     Platform('CodePen',          'https://codepen.io/{}',                      'code'),
     Platform('Replit',           'https://replit.com/@{}',                     'code'),
-    Platform('Glitch',           'https://glitch.com/@{}',                     'code'),
     Platform('CodeSandbox',      'https://codesandbox.io/u/{}',                'code'),
     Platform('Codewars',         'https://www.codewars.com/users/{}',          'code'),
-    Platform('NPM',              'https://www.npmjs.com/~{}',                  'code'),
-    Platform('PyPI',             'https://pypi.org/user/{}/',                  'code'),
+    Platform('NPM',              'https://www.npmjs.com/~{}',                  'code', (b'"total":0',),
+             probe='https://registry.npmjs.org/-/v1/search?text=maintainer:{}&size=1'),
+    Platform('PyPI',             'https://pypi.org/user/{}/',                  'code', must_contain=(b'profile of',)),
     Platform('RubyGems',         'https://rubygems.org/profiles/{}',           'code'),
-    Platform('Crates.io',        'https://crates.io/users/{}',                 'code'),
-    Platform('Docker Hub',       'https://hub.docker.com/u/{}',                'code'),
+    Platform('Crates.io',        'https://crates.io/users/{}',                 'code', probe='https://crates.io/api/v1/users/{}'),
+    Platform('Docker Hub',       'https://hub.docker.com/u/{}',                'code', probe='https://hub.docker.com/v2/users/{}/'),
     Platform('HuggingFace',      'https://huggingface.co/{}',                  'code'),
-    Platform('Kaggle',           'https://www.kaggle.com/{}',                  'code'),
+    Platform('Kaggle',           'https://www.kaggle.com/{}',                  'code', must_contain=(b'property="og:username"',)),
+    Platform('Gitee',            'https://gitee.com/{}',                       'code'),
 
     # ---- 社交网络 / Social ----
-    Platform('Facebook',         'https://www.facebook.com/{}',                'social'),
-    Platform('Twitter',          'https://twitter.com/{}',                     'social'),
-    Platform('Instagram',        'https://www.instagram.com/{}',               'social'),
+    Platform('Facebook',         'https://www.facebook.com/{}',                'social',
+             must_contain=(b'facebook.com/{username}?ref=embed_page',), hit_only=True,
+             probe='https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2F{}'),
+    Platform('Instagram',        'https://www.instagram.com/{}/',              'social',
+             probe='https://www.instagram.com/api/v1/users/web_profile_info/?username={}',
+             headers=(('x-ig-app-id', '936619743392459'),)),
+    Platform('X (Twitter)',      'https://x.com/{}',                           'social', regex_check=r'[A-Za-z0-9_]{1,15}',
+             probe='https://publish.twitter.com/oembed?url=https://twitter.com/{}'),
+    Platform('Threads',          'https://www.threads.net/@{}',                'social', (b'<title>threads \xe2\x80\xa2 log in</title>',),
+             headers=(('Sec-Fetch-Mode', 'navigate'),)),
     Platform('LinkedIn',         'https://www.linkedin.com/in/{}',             'social'),
-    Platform('Threads',          'https://www.threads.net/@{}',                'social'),
-    Platform('Bluesky',          'https://bsky.app/profile/{}.bsky.social',    'social'),
+    Platform('Telegram',         'https://t.me/{}',                            'social', regex_check=r'[A-Za-z0-9_]{4,32}',
+             not_found=(b'<meta name="robots" content="noindex, nofollow">',)),
+    Platform('Snapchat',         'https://www.snapchat.com/@{}',               'social'),
+    Platform('Bluesky',          'https://bsky.app/profile/{}.bsky.social',    'social', regex_check=r'[A-Za-z0-9-]{3,63}',
+             probe='https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={}.bsky.social', absent=(400,)),
     Platform('Mastodon',         'https://mastodon.social/@{}',                'social'),
-    Platform('Pinterest',        'https://www.pinterest.com/{}/',              'social', (b"sorry, we couldn't find",)),
-    Platform('Tumblr',           'https://{}.tumblr.com',                      'social', (b"there's nothing here",)),
-    Platform('Snapchat',         'https://www.snapchat.com/add/{}',            'social'),
-    Platform('Telegram',         'https://t.me/{}',                            'social'),
+    Platform('Pinterest',        'https://www.pinterest.com/{}/',              'social',
+             probe='https://www.pinterest.com/oembed.json?url=https://www.pinterest.com/{}/', absent=(400,)),
+    Platform('Tumblr',           'https://{}.tumblr.com',                      'social',
+             probe='https://{}.tumblr.com/api/read/json?num=0'),
     Platform('VK',               'https://vk.com/{}',                          'social'),
     Platform('OK.ru',            'https://ok.ru/{}',                           'social'),
-    Platform('Mixi',             'https://mixi.jp/show_friend.pl?nickname={}', 'social'),
-    Platform('Plurk',            'https://www.plurk.com/{}',                   'social'),
-    Platform('Ello',             'https://ello.co/{}',                         'social'),
+    Platform('Plurk',            'https://www.plurk.com/{}',                   'social', (b'user not found!',)),
     Platform('Keybase',          'https://keybase.io/{}',                      'social'),
-    Platform('Gravatar',         'https://en.gravatar.com/{}',                 'social'),
+    Platform('Gravatar',         'https://gravatar.com/{}',                    'social'),
 
     # ---- 论坛 / Forums ----
-    Platform('Reddit',           'https://www.reddit.com/user/{}',             'forum', (b'page not found', b'sorry, nobody on reddit')),
+    Platform('Reddit',           'https://www.reddit.com/user/{}',             'forum', must_contain=(b'"name":',),
+             probe='https://www.reddit.com/user/{}/about.json'),
     Platform('Quora',            'https://www.quora.com/profile/{}',           'forum', (b'page not found',)),
     Platform('Disqus',           'https://disqus.com/by/{}/',                  'forum'),
     Platform('Habr',             'https://habr.com/ru/users/{}/',              'forum'),
-    Platform('Medium',           'https://medium.com/@{}',                     'writing', (b'page not found',)),
 
     # ---- 视频 / Video ----
-    Platform('YouTube',          'https://www.youtube.com/@{}',                'video'),
-    Platform('TikTok',           'https://www.tiktok.com/@{}',                 'video'),
-    Platform('Twitch',           'https://www.twitch.tv/{}',                   'video'),
+    Platform('YouTube',          'https://www.youtube.com/@{}',                'video', headers=_CONSENT_COOKIE),
+    Platform('TikTok',           'https://www.tiktok.com/@{}',                 'video', regex_check=r'[A-Za-z0-9_.]{2,24}',
+             probe='https://www.tiktok.com/oembed?url=https://www.tiktok.com/@{}', absent=(400,)),
+    Platform('Twitch',           'https://www.twitch.tv/{}',                   'video',
+             (b'twitch is the world&#39;s leading video platform and community for gamers.',)),
+    Platform('Kick',             'https://kick.com/{}',                        'video', probe='https://kick.com/api/v2/channels/{}'),
     Platform('Vimeo',            'https://vimeo.com/{}',                       'video'),
-    Platform('DailyMotion',      'https://www.dailymotion.com/{}',             'video'),
-    Platform('Rumble',           'https://rumble.com/c/{}',                    'video'),
-    Platform('Odysee',           'https://odysee.com/@{}',                     'video'),
+    Platform('DailyMotion',      'https://www.dailymotion.com/{}',             'video', probe='https://api.dailymotion.com/user/{}'),
+    Platform('Rumble',           'https://rumble.com/user/{}',                 'video'),
+    Platform('Odysee',           'https://odysee.com/@{}',                     'video',
+             must_contain=(b'<link rel="canonical" href="https://odysee.com/@',)),
 
     # ---- 音乐 / Music ----
     Platform('SoundCloud',       'https://soundcloud.com/{}',                  'music'),
     Platform('Last.fm',          'https://www.last.fm/user/{}',                'music'),
     Platform('Bandcamp',         'https://bandcamp.com/{}',                    'music'),
-    Platform('Mixcloud',         'https://www.mixcloud.com/{}/',               'music'),
+    Platform('Mixcloud',         'https://www.mixcloud.com/{}/',               'music', probe='https://api.mixcloud.com/{}/'),
     Platform('ReverbNation',     'https://www.reverbnation.com/{}',            'music'),
-    Platform('AudioMack',        'https://audiomack.com/{}',                   'music'),
-    Platform('BandLab',          'https://www.bandlab.com/{}',                 'music'),
+    Platform('AudioMack',        'https://audiomack.com/{}',                   'music', must_contain=(b'artistinfo-name-wrapper',)),
+    Platform('BandLab',          'https://www.bandlab.com/{}',                 'music', probe='https://www.bandlab.com/api/v1.3/users/{}'),
 
     # ---- 写作 / Writing ----
+    Platform('Medium',           'https://medium.com/@{}',                     'writing', probe='https://medium.com/feed/@{}'),
     Platform('Substack',         'https://{}.substack.com',                    'writing'),
-    Platform('Wattpad',          'https://www.wattpad.com/user/{}',            'writing'),
+    Platform('WordPress',        'https://{}.wordpress.com',                   'writing'),
+    Platform('Wattpad',          'https://www.wattpad.com/user/{}',            'writing', probe='https://www.wattpad.com/api/v3/users/{}', absent=(400,)),
     Platform('AO3',              'https://archiveofourown.org/users/{}',       'writing'),
-    Platform('FanFiction.net',   'https://www.fanfiction.net/u/{}',            'writing'),
+    Platform('about.me',         'https://about.me/{}',                        'writing'),
 
     # ---- 艺术与设计 / Art & Design ----
     Platform('DeviantArt',       'https://www.deviantart.com/{}',              'art'),
-    Platform('ArtStation',       'https://www.artstation.com/{}',              'art'),
+    Platform('ArtStation',       'https://www.artstation.com/{}',              'art', probe='https://www.artstation.com/api/v2/user_profiles/{}.json'),
     Platform('Behance',          'https://www.behance.net/{}',                 'art'),
     Platform('Dribbble',         'https://dribbble.com/{}',                    'art'),
-    Platform('500px',            'https://500px.com/p/{}',                     'art'),
     Platform('Unsplash',         'https://unsplash.com/@{}',                   'art'),
     Platform('Flickr',           'https://www.flickr.com/people/{}',           'art'),
     Platform('Newgrounds',       'https://{}.newgrounds.com',                  'art'),
     Platform('Etsy',             'https://www.etsy.com/people/{}',             'art'),
+    Platform('Goodreads',        'https://www.goodreads.com/{}',               'art'),
+    Platform('Letterboxd',       'https://letterboxd.com/{}',                  'art', probe='https://letterboxd.com/{}/rss/'),
 
     # ---- 游戏 / Gaming ----
-    Platform('Steam',            'https://steamcommunity.com/id/{}',           'gaming'),
+    Platform('Steam',            'https://steamcommunity.com/id/{}',           'gaming', (b'the specified profile could not be found',)),
     Platform('Itch.io',          'https://{}.itch.io',                         'gaming'),
-    Platform('Roblox',           'https://www.roblox.com/user.aspx?username={}', 'gaming'),
-    Platform('Speedrun.com',     'https://www.speedrun.com/user/{}',           'gaming'),
-    Platform('Chess.com',        'https://www.chess.com/member/{}',            'gaming'),
-    Platform('Lichess',          'https://lichess.org/@/{}',                   'gaming'),
+    Platform('Roblox',           'https://www.roblox.com/search/users?keyword={}', 'gaming', regex_check=r'[A-Za-z0-9_]{3,20}',
+             must_contain=(b'username is already in use',),
+             probe='https://auth.roblox.com/v1/usernames/validate?username={}&birthday=2000-01-01&context=Signup'),
+    Platform('Speedrun.com',     'https://www.speedrun.com/users/{}',          'gaming', (b'"data":[]',),
+             probe='https://www.speedrun.com/api/v1/users?lookup={}'),
+    Platform('Chess.com',        'https://www.chess.com/member/{}',            'gaming', (b'username is valid',),
+             probe='https://www.chess.com/callback/user/valid?username={}'),
+    Platform('Lichess',          'https://lichess.org/@/{}',                   'gaming', probe='https://lichess.org/api/user/{}'),
     Platform('MyAnimeList',      'https://myanimelist.net/profile/{}',         'gaming'),
-    Platform('AniList',          'https://anilist.co/user/{}',                 'gaming'),
-    Platform('BoardGameGeek',    'https://boardgamegeek.com/user/{}',          'gaming'),
+    Platform('BoardGameGeek',    'https://boardgamegeek.com/user/{}',          'gaming', (b'"isvalid":true',),
+             probe='https://api.geekdo.com/api/accounts/validate/username?username={}'),
 
     # ---- 创作者经济 / Creator ----
     Platform('Patreon',          'https://www.patreon.com/{}',                 'funding'),
     Platform('Buy Me A Coffee',  'https://www.buymeacoffee.com/{}',            'funding'),
     Platform('Ko-fi',            'https://ko-fi.com/{}',                       'funding'),
     Platform('OpenCollective',   'https://opencollective.com/{}',              'funding'),
-    Platform('Liberapay',        'https://liberapay.com/{}/',                  'funding'),
+    Platform('Liberapay',        'https://liberapay.com/{}/',                  'funding', probe='https://liberapay.com/{}/public.json'),
     Platform('Wellfound',        'https://wellfound.com/u/{}',                 'funding'),
     Platform('Indie Hackers',    'https://www.indiehackers.com/{}',            'funding'),
     Platform('Product Hunt',     'https://www.producthunt.com/@{}',            'funding'),
 
-    # ---- 阅读/书影 / Books & Films ----
-    Platform('Goodreads',        'https://www.goodreads.com/{}',               'art'),
-    Platform('Letterboxd',       'https://letterboxd.com/{}',                  'art'),
-
     # ---- 中文平台 / Chinese ----
+    Platform('哔哩哔哩 Bilibili', 'https://search.bilibili.com/upuser?keyword={}', 'chinese',
+             must_contain=(b'"uname":"{username}"',), hit_only=True,
+             probe='https://api.bilibili.com/x/web-interface/search/type?search_type=bili_user&keyword={}',
+             headers=(('Cookie', 'buvid3=1'), ('Referer', 'https://search.bilibili.com/'))),
     Platform('微博 Weibo',        'https://weibo.com/n/{}',                     'chinese'),
-    Platform('知乎 Zhihu',        'https://www.zhihu.com/people/{}',            'chinese'),
-    Platform('豆瓣 Douban',       'https://www.douban.com/people/{}/',          'chinese'),
-    Platform('百度贴吧 Tieba',    'https://tieba.baidu.com/home/main?un={}',    'chinese'),
-    Platform('CSDN',              'https://blog.csdn.net/{}',                   'chinese'),
-    Platform('V2EX',              'https://v2ex.com/member/{}',                 'chinese'),
-    Platform('简书 Jianshu',      'https://www.jianshu.com/u/{}',               'chinese'),
-    Platform('SegmentFault 思否', 'https://segmentfault.com/u/{}',              'chinese'),
-    Platform('OSCHINA 开源中国',  'https://my.oschina.net/{}',                  'chinese'),
-    Platform('掘金 Juejin',       'https://juejin.cn/user/{}',                  'chinese'),
-    Platform('力扣 LeetCode-CN',  'https://leetcode.cn/u/{}/',                  'chinese'),
-    Platform('LOFTER',            'https://{}.lofter.com',                      'chinese'),
-    Platform('雪球 Xueqiu',       'https://xueqiu.com/n/{}',                    'chinese'),
-    Platform('即刻 Jike',         'https://web.okjike.com/u/{}',                'chinese'),
-    Platform('36氪 36Kr',         'https://www.36kr.com/user/{}',               'chinese'),
-    Platform('虎扑 Hupu',         'https://my.hupu.com/{}',                     'chinese'),
-    Platform('牛客 Nowcoder',     'https://www.nowcoder.com/users/{}',          'chinese'),
+    Platform('知乎 Zhihu',        'https://www.zhihu.com/people/{}',            'chinese',
+             probe='https://api.zhihu.com/books/people/{}/publications?offset=0&limit=5'),
+    Platform('豆瓣 Douban',       'https://www.douban.com/people/{}/',          'chinese',
+             probe='https://m.douban.com/rexxar/api/v2/user/{}', headers=(('Referer', 'https://m.douban.com/'),)),
+    Platform('百度贴吧 Tieba',    'https://tieba.baidu.com/home/main?un={}',    'chinese', must_contain=(b'"no":0,',),
+             probe='https://tieba.baidu.com/home/get/panel?ie=utf-8&un={}'),
+    Platform('CSDN',              'https://blog.csdn.net/{}',                   'chinese', probe='https://blog.csdn.net/{}/article/list/1'),
+    Platform('V2EX',              'https://v2ex.com/member/{}',                 'chinese', probe='https://www.v2ex.com/api/members/show.json?username={}'),
+    Platform('力扣 LeetCode-CN',  'https://leetcode.cn/u/{}/',                  'chinese', must_contain=(b'"useravatar"',)),
     Platform('博客园 Cnblogs',    'https://www.cnblogs.com/{}/',                'chinese'),
-    Platform('IT之家 ITHome',     'https://my.ithome.com/{}',                   'chinese'),
-
-    # ---- 简中（更多 PRC 平台）/ More Simplified Chinese ----
-    Platform('51CTO 博客',         'https://blog.51cto.com/{}',                  'chinese'),
-    Platform('马蜂窝 Mafengwo',    'https://www.mafengwo.cn/u/{}',               'chinese'),
-    Platform('穷游网 Qyer',        'https://www.qyer.com/u/{}',                  'chinese'),
-    Platform('大众点评 Dianping',  'https://www.dianping.com/member/{}',         'chinese'),
-    Platform('果壳 Guokr',         'https://www.guokr.com/i/{}',                 'chinese'),
-    Platform('360doc 图书馆',      'https://www.360doc.com/userhome/{}',         'chinese'),
-    Platform('起点中文网 Qidian',  'https://my.qidian.com/{}',                   'chinese'),
-    Platform('晋江文学城 JJWXC',   'https://my.jjwxc.net/onename.php?keyword={}','chinese'),
-    Platform('AcWing',             'https://www.acwing.com/user/myspace/index/{}/','chinese'),
-    Platform('阿里云开发者社区',   'https://developer.aliyun.com/profile/{}',    'chinese'),
-
-    # ---- 繁中 / Traditional Chinese (Taiwan) ----
-    Platform('Dcard 狄卡',         'https://www.dcard.tw/@{}',                   'chinese'),
-    Platform('Mobile01',           'https://www.mobile01.com/userinfo.php?account={}', 'chinese'),
-    Platform('巴哈姆特 Bahamut',   'https://home.gamer.com.tw/homeindex.php?owner={}', 'chinese'),
-    Platform('PIXNET 痞客邦',      'https://{}.pixnet.net',                      'chinese'),
-    Platform('iCook 愛料理',       'https://icook.tw/users/{}',                  'chinese'),
-    Platform('隨意窩 Xuite',       'https://blog.xuite.net/{}',                  'chinese'),
-
-    # ---- 港澳 / Hong Kong & Macau ----
-    Platform('LIHKG 連登',         'https://lihkg.com/profile/{}',               'chinese'),
-    Platform('HK01',               'https://www.hk01.com/author/{}',             'chinese'),
-
-    # ---- 新加坡 / 马来西亚 / Singapore & Malaysia ----
-    Platform('Carousell',          'https://www.carousell.com/u/{}/',            'chinese'),
-    Platform('蝦皮 Shopee TW',     'https://shopee.tw/{}',                       'chinese'),
-    Platform('蝦皮 Shopee SG',     'https://shopee.sg/{}',                       'chinese'),
-    Platform('蝦皮 Shopee MY',     'https://shopee.com.my/{}',                   'chinese'),
+    Platform('SegmentFault 思否', 'https://segmentfault.com/u/{}',              'chinese'),
+    Platform('51CTO 博客',        'https://blog.51cto.com/{}',                  'chinese'),
+    Platform('Dcard 狄卡',        'https://www.dcard.tw/@{}',                   'chinese'),
+    Platform('巴哈姆特 Bahamut',  'https://home.gamer.com.tw/homeindex.php?owner={}', 'chinese',
+             must_contain=(b'.gamer.com.tw/{username}"',)),
+    Platform('PIXNET 痞客邦',     'https://{}.pixnet.net',                      'chinese', must_contain=(b'content="https://{username}.pixnet.net/',)),
+    Platform('iCook 愛料理',      'https://icook.tw/users/{}',                  'chinese'),
+    Platform('Carousell',         'https://www.carousell.com/u/{}/',            'chinese'),
 
     # ---- 西班牙 + 拉美 / Spanish (Spain + Latin America) ----
-    Platform('Wallapop',           'https://es.wallapop.com/user/{}',            'spanish'),
-    Platform('MercadoLibre AR',    'https://perfil.mercadolibre.com.ar/{}',      'spanish'),
-    Platform('MercadoLibre MX',    'https://perfil.mercadolibre.com.mx/{}',      'spanish'),
-    Platform('MercadoLibre BR',    'https://perfil.mercadolivre.com.br/{}',      'spanish'),
-    Platform('Menéame',            'https://www.meneame.net/user/{}',            'spanish'),
-    Platform('Duolingo',           'https://www.duolingo.com/profile/{}',        'spanish'),
-    Platform('Taringa',            'https://www.taringa.net/{}',                 'spanish'),
-    Platform('Forocoches',         'https://forocoches.com/foro/member.php?username={}', 'spanish'),
-    Platform('Hispachan',          'https://www.hispachan.org/u/{}',             'spanish'),
-    Platform('Forosperu',          'https://www.forosperu.net/members/{}.html',  'spanish'),
-    Platform('Genbeta',            'https://www.genbeta.com/comments-by/{}',     'spanish'),
-    Platform('Xataka',             'https://www.xataka.com/comments-by/{}',      'spanish'),
+    Platform('MercadoLibre AR',   'https://perfil.mercadolibre.com.ar/{}',      'spanish', ('parece que esta página no existe'.encode(),)),
+    Platform('MercadoLibre MX',   'https://perfil.mercadolibre.com.mx/{}',      'spanish', ('parece que esta página no existe'.encode(),)),
+    Platform('MercadoLibre CO',   'https://perfil.mercadolibre.com.co/{}',      'spanish', ('parece que esta página no existe'.encode(),)),
+    Platform('MercadoLibre CL',   'https://perfil.mercadolibre.cl/{}',          'spanish', ('parece que esta página no existe'.encode(),)),
+    Platform('MercadoLibre BR',   'https://perfil.mercadolivre.com.br/{}',      'spanish', ('parece que esta página não existe'.encode(),)),
+    Platform('Menéame',           'https://www.meneame.net/user/{}',            'spanish', must_contain=(b'section-profile',)),
+    Platform('Duolingo',          'https://www.duolingo.com/profile/{}',        'spanish', (b'{"users":[]}',),
+             probe='https://www.duolingo.com/2017-06-30/users?username={}'),
+    Platform('Forocoches',        'https://forocoches.com/foro/member.php?username={}', 'spanish'),
 
     # ---- 成人 / 约会 / 性内容（18+）/ Adult & Dating ----
-    Platform('OnlyFans',           'https://onlyfans.com/{}',                    'adult'),
-    Platform('Fansly',             'https://fansly.com/{}',                      'adult'),
-    Platform('FetLife',            'https://fetlife.com/users/{}',               'adult'),
+    Platform('Fansly',             'https://fansly.com/{}',                      'adult', (b'"response":[]',),
+             probe='https://apiv3.fansly.com/api/v1/account?usernames={}'),
     Platform('Chaturbate',         'https://chaturbate.com/{}/',                 'adult'),
     Platform('Stripchat',          'https://stripchat.com/{}',                   'adult'),
-    Platform('ManyVids',           'https://www.manyvids.com/Profile/{}',        'adult'),
-    Platform('JustForFans',        'https://justfor.fans/{}',                    'adult'),
+    Platform('JustForFans',        'https://justfor.fans/{}',                    'adult', must_contain=(b'@ justfor.fans',)),
     Platform('AdmireMe',           'https://admireme.vip/{}',                    'adult'),
-    Platform('MyFreeCams',         'https://profiles.myfreecams.com/{}',         'adult'),
-    Platform('LiveJasmin',         'https://www.livejasmin.com/en/chat/{}',      'adult'),
+    Platform('FanCentro',          'https://fancentro.com/{}',                   'adult'),
+    Platform('LiveJasmin',         'https://www.livejasmin.com/en/chat/{}',      'adult', (b'"success":false',),
+             probe='https://www.livejasmin.com/en/flash/get-performer-details/{}'),
     Platform('Cam4',               'https://www.cam4.com/{}',                    'adult'),
     Platform('CamSoda',            'https://www.camsoda.com/{}',                 'adult'),
+    Platform('SkyPrivate',         'https://skyprivate.com/{}',                  'adult'),
     Platform('PornHub Community',  'https://www.pornhub.com/users/{}',           'adult'),
     Platform('xHamster',           'https://xhamster.com/users/{}',              'adult'),
-    Platform('Literotica',         'https://www.literotica.com/stories/memberpage.php?uid={}', 'adult'),
-    Platform('F95Zone',            'https://f95zone.to/members/{}',              'adult'),
-    Platform('Rule34',             'https://rule34.xxx/index.php?page=account&s=profile&uname={}', 'adult'),
-    Platform('PlentyOfFish',       'https://www.pof.com/viewprofile.aspx?profile_id={}', 'adult'),
-    Platform('Badoo',              'https://badoo.com/profile/{}',               'adult'),
-    Platform('Tagged',             'https://www.tagged.com/{}',                  'adult'),
-
-    # ---- 成人创作者平台（OnlyFans 替代品）/ Adult creator platforms ----
-    Platform('LoyalFans',          'https://www.loyalfans.com/{}',               'adult'),
-    Platform('FanCentro',          'https://fancentro.com/{}',                   'adult'),
-    Platform('AVN Stars',          'https://avnstars.com/{}',                    'adult'),
-    Platform('IsMyGirl',           'https://ismygirl.com/{}',                    'adult'),
-    Platform('Pocket Stars',       'https://www.pocketstars.com/{}',             'adult'),
-    Platform('AdultNode',          'https://www.adultnode.com/{}',               'adult'),
-    Platform('Fanvue',             'https://www.fanvue.com/{}',                  'adult'),
-    Platform('FANBOX',             'https://www.fanbox.cc/@{}',                  'adult'),
-    Platform('Modelhub',           'https://www.modelhub.com/{}',                'adult'),
-    Platform('MV Live',            'https://www.manyvids.com/MV-Live/{}',        'adult'),
-
-    # ---- 直播 cam（更多）/ Live cam ----
-    Platform('BongaCams',          'https://bongacams.com/profile/{}',           'adult'),
-    Platform('Cherry.tv',          'https://cherry.tv/{}',                       'adult'),
-    Platform('SkyPrivate',         'https://skyprivate.com/{}',                  'adult'),
-    Platform('Streamate',          'https://streamate.com/cam/{}/',              'adult'),
-    # CAM4 with /profile/ path removed — duplicates 'Cam4' above (case-insensitive)
-    Platform('CamSoda Models',     'https://www.camsoda.com/p/{}',               'adult'),
-    Platform('Flirt4Free',         'https://www.flirt4free.com/{}/',             'adult'),
-    Platform('xLoveCam',           'https://www.xlovecam.com/en/cam/{}',         'adult'),
-    Platform('Naked.com',          'https://naked.com/{}',                       'adult'),
-
-    # ---- 约会 / 交友（含同志）/ Dating & hookup ----
-    Platform('AdultFriendFinder',  'https://adultfriendfinder.com/profile/{}',   'adult'),
-    Platform('MeetMe',             'https://www.meetme.com/{}',                  'adult'),
-    Platform('Skout',              'https://www.skout.com/profile/{}',           'adult'),
-    Platform('Mocospace',          'https://www.mocospace.com/u/{}',             'adult'),
-    Platform('Kasidie (swinger)',  'https://www.kasidie.com/profile/{}',         'adult'),
-    Platform('SwingLifestyle',     'https://www.swinglifestyle.com/profile/{}',  'adult'),
-    Platform('Adam4Adam',          'https://www.adam4adam.com/{}',               'adult'),
-    Platform('DaddyHunt',          'https://www.daddyhunt.com/{}',               'adult'),
-    Platform('Recon',              'https://www.recon.com/{}',                   'adult'),
-    Platform('Squirt.org',         'https://www.squirt.org/users/{}',            'adult'),
-    Platform('BarebackRT',         'https://www.barebackrt.com/profile/{}',      'adult'),
-    Platform('Grommr',             'https://www.grommr.com/{}',                  'adult'),
-
-    # ---- 成人论坛 / 社区 / Adult forums & community ----
-    Platform('LPSG',               'https://www.lpsg.com/members/{}',            'adult'),
-    Platform('Eros',               'https://www.eros.com/{}',                    'adult'),
-    Platform('AVN Forum',          'https://forum.adultdvdtalk.com/users/{}',    'adult'),
-    Platform('Reddit r/gonewild',  'https://www.reddit.com/user/{}/submitted/?type=link&sort=new', 'adult'),
-    Platform('SLS Forum',          'https://www.swinglifestyle.com/forum/profile/{}/', 'adult'),
-
-    # ---- 视频 / 内容（更多）/ More video & content ----
     Platform('SpankBang',          'https://spankbang.com/profile/{}',           'adult'),
-    Platform('Beeg Profiles',      'https://www.beeg.com/-/{}',                  'adult'),
     Platform('YouPorn',            'https://www.youporn.com/uservids/{}/',       'adult'),
     Platform('RedTube',            'https://www.redtube.com/users/{}',           'adult'),
-    Platform('Tube8',              'https://www.tube8.com/users/{}',             'adult'),
     Platform('XVideos',            'https://www.xvideos.com/profiles/{}',        'adult'),
-    Platform('XNXX',               'https://www.xnxx.com/profiles/{}',           'adult'),
+    Platform('Rule34',             'https://rule34.xxx/index.php?page=account&s=profile&uname={}', 'adult'),
+    Platform('Tagged',             'https://www.tagged.com/{}',                  'adult'),
+    Platform('Adam4Adam',          'https://www.adam4adam.com/{}',               'adult'),
 ]
 
 # 类别在输出中的显示顺序
@@ -2098,7 +2364,10 @@ _PLATFORMS_JSON = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'dat
 
 def _clean_patterns(items) -> tuple:
     """过滤空 / 全空白 字符串模式。空 bytes pattern (`b''`) 在 `if pat in body`
-    永远为 True，会导致每次都报「找到」（伪 ★★★ 命中）—— 必须剔除。"""
+    永远为 True，会导致每次都报「找到」—— 必须剔除。
+
+    先编码再转小写:响应体是 bytes,它的 lower() 只管 A-Z。按 Unicode 转小写的话,
+    「Пользователь не найден」变成「пользователь…」,在页面里永远找不到。"""
     if not items:
         return ()
     cleaned = []
@@ -2111,8 +2380,45 @@ def _clean_patterns(items) -> tuple:
         else:
             ss = s.strip()
             if ss:
-                cleaned.append(ss.lower().encode())
+                cleaned.append(ss.encode('utf-8').lower())
     return tuple(cleaned)
+
+
+def _clean_headers(headers) -> tuple:
+    """平台定义里的请求头 → ((名, 值), …);含换行的丢弃(防请求头注入)。"""
+    if not isinstance(headers, dict):
+        return ()
+    return tuple((k, v) for k, v in headers.items()
+                 if isinstance(k, str) and isinstance(v, str) and not re.search(r'[\r\n]', k + v))
+
+
+def _platform_from_item(item: Any) -> Optional[Platform]:
+    """platforms.json 里的一条 → Platform;缺名字、缺地址或不是字典的返回 None。"""
+    if not isinstance(item, dict):
+        return None
+    name, url, probe = item.get('name'), item.get('url'), item.get('probe')
+    # 严格校验：name 必须非空 str，url 必须含 {} 占位符
+    if not isinstance(name, str) or not name.strip() or not isinstance(url, str) or '{' not in url:
+        return None
+    category = item.get('category')
+    regex = item.get('regex_check')
+    absent = item.get('absent')
+    return Platform(
+        name=name,
+        url=url,
+        # 未知类别归 'other':所有分组展示都按 CATEGORY_ORDER 遍历,
+        # 不在表里的类别会被计入总数但永远不显示(数据被"吃掉")
+        category=category if category in CATEGORY_ORDER else 'other',
+        not_found=_clean_patterns(item.get('not_found')),
+        must_contain=_clean_patterns(item.get('must_contain')),
+        regex_check=regex if isinstance(regex, str) else '',
+        probe=probe if isinstance(probe, str) and '{' in probe else '',
+        headers=_clean_headers(item.get('headers')),
+        absent=tuple(c for c in absent if isinstance(c, int)) if isinstance(absent, list) else (),
+        redirect=item.get('redirect') is True,
+        # 构建时被站点拦住、没能实测的规则:命中还有乱码名复查把关,「没有」则不能当真
+        hit_only=item.get('hit_only') is True or item.get('unverified') is True,
+    )
 
 
 def _load_platforms_json(path: str) -> list:
@@ -2132,35 +2438,8 @@ def _load_platforms_json(path: str) -> list:
         return []
     if not isinstance(data, list):
         return []
-    out = []
-    for item in data:
-        if not isinstance(item, dict):
-            continue
-        name = item.get('name')
-        url = item.get('url')
-        # 严格校验：name 必须非空 str，url 必须含 {} 占位符
-        if not isinstance(name, str) or not name.strip():
-            continue
-        if not isinstance(url, str) or '{' not in url:
-            continue
-        category = item.get('category')
-        # 未知类别归 'other':所有分组展示都按 CATEGORY_ORDER 遍历,
-        # 不在表里的类别会被计入总数但永远不显示(数据被"吃掉")
-        if category not in CATEGORY_ORDER:
-            category = 'other'
-        try:
-            out.append(Platform(
-                name=name,
-                url=url,
-                category=category,
-                not_found=_clean_patterns(item.get('not_found')),
-                must_contain=_clean_patterns(item.get('must_contain')),
-                regex_check=item.get('regex_check') or '' if isinstance(item.get('regex_check'), str) else '',
-            ))
-        except (KeyError, TypeError, ValueError):
-            continue
     # JSON 内部去重（_merge_platforms 只去掉与 curated 重复的，不去 JSON 自身重复）
-    return _dedup_platforms(out)
+    return _dedup_platforms([p for p in map(_platform_from_item, data) if p is not None])
 
 
 def _platform_url_key(url: str) -> str:
@@ -2227,6 +2506,17 @@ def _get_platforms() -> list:
     return _PLATFORMS_CACHE
 
 
+# 快速扫描:精选平台 + 平台库里排名靠前、实测可靠的,凑满这个数。平台库按名气排序(见 tools/build_platforms.py)
+QUICK_PLATFORM_COUNT = 700
+QUICK_CATEGORY = 'popular'          # 虚拟类别:--quick 和 --category popular 都是它
+
+
+def _popular_platforms() -> list:
+    platforms = _get_platforms()
+    curated = len(_CURATED_PLATFORMS)
+    return [p for i, p in enumerate(platforms) if i < curated or not p.hit_only][:QUICK_PLATFORM_COUNT]
+
+
 def __getattr__(name: str):
     """PEP 562 模块级 __getattr__：让 spyeyes.PLATFORMS 触发懒加载。
     保持向后兼容（测试和外部代码继续 import spyeyes; spyeyes.PLATFORMS）。"""
@@ -2250,9 +2540,8 @@ WAF_FINGERPRINTS = (
     b'cdn-cgi/challenge-platform',
     b'cf-browser-verification',
     b'cf-challenge',
-    b'<title>just a moment...</title>',
-    b'<title>attention required! | cloudflare</title>',
     b'enable javascript and cookies to continue',
+    b'/.within.website/x/',         # Anubis
     b'error code: 1020',           # CF 1020 (Access denied)
     b'cloudflare ray id',           # CF error page footer
     b'cf-mitigated',                # CF 标头泄露到 body
@@ -2282,6 +2571,12 @@ WAF_FINGERPRINTS = (
 
 WAF_SNIFF_BYTES = 8192  # WAF 指纹只看响应体开头这么多字节
 
+# 「先验证浏览器」中间页的标题(Cloudflare、reCAPTCHA、微博访客系统……)
+_WAF_TITLE_RE = re.compile(rb'<title[^>]*>\s*(?:just a moment|attention required! \| cloudflare|checking your browser'
+                           rb'|verifying your browser|validating browser|sina visitor system|vimeo / captcha)')
+# 被带到验证 / 访客页:最终地址里有这些就说明没看到真正的主页
+_WAF_URL_MARKS = ('/account-verification', '//passport.weibo.', '//visitor.passport.weibo.', '/account/unhuman')
+
 
 def _detect_waf(body) -> bool:
     """检查响应体前 8KB 是否含已知 WAF 指纹。
@@ -2291,16 +2586,15 @@ def _detect_waf(body) -> bool:
     if not isinstance(body, (bytes, bytearray)):
         return False
     sample = body[:WAF_SNIFF_BYTES].lower()
-    return any(fp in sample for fp in WAF_FINGERPRINTS)
+    return any(fp in sample for fp in WAF_FINGERPRINTS) or _WAF_TITLE_RE.search(body[:65536].lower()) is not None
 
 
-# 非 200 响应里「多半是被拦了，而不是用户不存在」的状态码。
-# 之前非 200 一律算「未找到」，而拦截页恰恰很少是 200（Cloudflare 质询 403 / 503、限流 429），
-# 等于 WAF 识别几乎从不生效，用户分不清「没有这个账号」和「站点没让我们看」。
+# 非 200 响应里,哪些能说明「没有这个用户」。全库实测(2595 个有已知账号的平台):乱码名返回 403 的站点里,
+# 真实账号也返回 403 的有 112 个,返回 200 的只有 3 个 —— 403 / 401 / 5xx 说的是「不让你看」或「站点出错」,
+# 和用户存不存在无关。以前非 200 一律算「未找到」,Reddit、Snapchat 这些站点上真实存在的账号因此被说成不存在。
+_ABSENT_STATUSES = frozenset({404, 410})
 #   硬拦截：状态码本身就说明对方拒绝回答（429 限流；999 是 LinkedIn 对自动化请求的专用码）
-#   软拦截：403 / 503 也可能是站点对「用户不存在 / 无权查看」的正常回应，要有拦截证据才算
 _HARD_BLOCK_STATUSES = frozenset({429, 999})
-_SOFT_BLOCK_STATUSES = frozenset({403, 503})
 
 # 拦截页的响应头标志（HEAD 请求没有响应体，只能看头）：
 #   cf-mitigated: challenge             Cloudflare 质询页
@@ -2330,7 +2624,11 @@ def _read_body_prefix(resp, limit: int) -> bytes:
     chunks = []
     remaining = limit
     while remaining > 0:
-        chunk = resp.raw.read(remaining, decode_content=True)
+        try:
+            chunk = resp.raw.read(remaining, decode_content=True)
+        except urllib3.exceptions.HTTPError as e:
+            # 直接读 raw 时,读超时 / 连接中断抛的是 urllib3 的异常,不在 requests 的异常体系里
+            raise requests.exceptions.ConnectionError(e) from e
         # 非 bytes（如测试替身）也当作读完，避免 len() 为 0 时死循环
         if not chunk or not isinstance(chunk, (bytes, bytearray)):
             break
@@ -2339,27 +2637,29 @@ def _read_body_prefix(resp, limit: int) -> bytes:
     return b''.join(chunks)
 
 
-def _is_blocked_response(resp) -> bool:
-    """非 200 响应是不是「被反爬 / 限流拦了」。True → 该报 STATUS_WAF，而不是「未找到」。"""
+def _status_from_code(platform: 'Platform', resp) -> Optional[str]:
+    """从状态码和最终地址能得出的结论;得不出(正常的 200)返回 None,交给内容规则判断。"""
     code = resp.status_code
-    if code in _HARD_BLOCK_STATUSES:
-        return True
-    if code not in _SOFT_BLOCK_STATUSES:
-        return False
-    if _has_waf_headers(resp):
-        return True
-    try:
-        return _detect_waf(_read_body_prefix(resp, WAF_SNIFF_BYTES))
-    except (OSError, ValueError, requests.exceptions.RequestException):
-        return False
+    if code == 200:
+        return STATUS_WAF if any(mark in str(resp.url) for mark in _WAF_URL_MARKS) else None
+    if code in platform.absent or code in _ABSENT_STATUSES:
+        return STATUS_NOT_FOUND
+    # 5xx 里既有拦截页,也有站点自己的故障。52x 是 Cloudflare 连不上源站;别家(CSDN 521、51CTO 567)用来拦爬虫
+    if 500 <= code <= 511 or (520 <= code <= 530 and 'cloudflare' in str(resp.headers.get('server', '')).lower()):
+        try:
+            blocked = _has_waf_headers(resp) or _detect_waf(_read_body_prefix(resp, WAF_SNIFF_BYTES))
+        except (OSError, ValueError, requests.exceptions.RequestException):
+            blocked = False
+        return STATUS_WAF if blocked else STATUS_NETWORK_ERROR
+    return STATUS_WAF
 
 
 # _check_username 返回 status 取值
 STATUS_FOUND = 'found'
 STATUS_NOT_FOUND = 'not_found'
-STATUS_WAF = 'waf'                    # 被 CDN/反爬墙拦了，结果不可信
+STATUS_WAF = 'waf'                    # 站点拒绝回答(反爬墙、限流、要求登录),不知道有没有
 STATUS_INVALID_USERNAME = 'invalid'   # 用户名不符合该平台 regex 规则
-STATUS_NETWORK_ERROR = 'network_err'  # 超时/连接失败
+STATUS_NETWORK_ERROR = 'network_err'  # 超时 / 连接失败 / 站点故障(5xx)
 STATUS_UNVERIFIABLE = 'unverifiable'  # 该平台对随机乱码用户名也报「找到」→ 这次命中说明不了任何问题
 
 # username 长度上限（ReDoS 实际防护）：
@@ -2411,29 +2711,59 @@ def _is_invalid_username(username: str) -> bool:
     return False
 
 
+# 内容规则最多看响应体的前多少字节。64 KB 不够:不少站点把用户数据放在页面靠后的脚本里
+USERNAME_BODY_LIMIT = 262144
+
+
+def _judge_body(platform: 'Platform', username: str, resp) -> str:
+    """200 响应:边读边找平台规则里的特征,能下结论就停,不必读完整个页面。
+    站点自己的规则优先于拦截指纹 —— 开了防护的站点,正常页面里也会带防护脚本的地址。"""
+    name = username.encode('utf-8').lower()         # 与响应体的 bytes.lower() 同一口径:只转 A-Z
+    absent = [p.replace(b'{username}', name) for p in platform.not_found]
+    present = [p.replace(b'{username}', name) for p in platform.must_contain]
+    if not absent and not present:
+        return STATUS_WAF if _detect_waf(_read_body_prefix(resp, WAF_SNIFF_BYTES)) else STATUS_FOUND
+    body = b''
+    while len(body) < USERNAME_BODY_LIMIT:
+        chunk = _read_body_prefix(resp, 65536)
+        if not chunk:
+            break
+        body += chunk.lower()
+        if any(p in body for p in absent):
+            return STATUS_NOT_FOUND
+        if not absent and any(p in body for p in present):
+            return STATUS_FOUND
+    if present and any(p in body for p in present):
+        return STATUS_FOUND
+    if _detect_waf(body):
+        return STATUS_WAF
+    if present:
+        return STATUS_WAF if platform.hit_only else STATUS_NOT_FOUND
+    return STATUS_FOUND
+
+
 def _check_username(platform: 'Platform', username: str, timeout: float):
     """检查单个平台是否存在该用户名。返回 (Platform, URL or None, status)。
 
-    Sherlock-inspired 优化:
-    1. **regex_check 预过滤**：username 不符合平台规则 → 跳过 HTTP，节省时间
-    2. **HEAD 请求**：仅检测 status_code 的平台跳过 body 下载
-    3. **stream + 64KB 读取**：需 body 检测的只读前 64 KB
-    4. **WAF 检测**：识别 Cloudflare/AWS WAF 等拦截，避免误报；拦截页多半不是 200，
-       所以 403 / 429 / 503 也要判（见 _is_blocked_response），不能直接算「未找到」
+    1. 用户名不符合平台规则(regex_check,或当不了子域名)→ 不发请求
+    2. 404 / 410 / 平台声明的状态码 = 没有;200 再看内容规则;其它状态码 = 站点没有回答,
+       分别归为「被拦截」或「网络 / 站点故障」,不说成「没有」
     """
     # 深度防御：track_username 入口已限制长度 + 已 strip，但 _check_username
     # 是公开的私有 API（_前缀），测试或未来扩展可能直接调用 → 这里再做一次防护
-    # 包括 strip 让两个入口语义一致（agent feedback）
     username = (username or '').strip()
     if len(username) > MAX_USERNAME_LENGTH or _is_invalid_username(username):
         return platform, None, STATUS_INVALID_USERNAME
 
-    # ---- 1. URL 模板与 regex 预过滤（不发请求）----
+    template = platform.probe or platform.url
     try:
         full_url = platform.url.format(username)
+        probe_url = template.format(username)
     except (IndexError, KeyError, ValueError):
         return platform, None, STATUS_INVALID_USERNAME
-
+    # {} 在主机名里(xxx.tumblr.com):带点号或非 ASCII 的名字不可能是这种站点的账号
+    if '{' in template.split('//', 1)[-1].split('/', 1)[0] and not re.fullmatch(r'[A-Za-z0-9_-]+', username):
+        return platform, None, STATUS_INVALID_USERNAME
     if platform.regex_check:
         try:
             # 用 re.fullmatch 而非 re.search 与 Sherlock 保持一致
@@ -2443,68 +2773,28 @@ def _check_username(platform: 'Platform', username: str, timeout: float):
         except re.error:
             pass  # 模式本身坏了，忽略 regex 检查继续
 
-    needs_body = bool(platform.not_found) or bool(platform.must_contain)
-
-    # ---- 2a. 不需要 body → HEAD ----
-    if not needs_body:
-        resp = safe_get(full_url, timeout=timeout, method='HEAD', allow_redirects=True)
-        if resp is None:
-            return platform, None, STATUS_NETWORK_ERROR
-        # 换 GET 再看一次的两种情况：
-        #   405/501：平台不支持 HEAD（如 GitHub、Twitter），不回退就是假阴性
-        #   403/503 且响应头看不出是不是拦截：不少站点对 HEAD 一律拒绝而 GET 正常；
-        #   真是拦截页的话也要靠响应体里的指纹来确认（HEAD 没有响应体）
-        if resp.status_code in (405, 501) or (
-                resp.status_code in _SOFT_BLOCK_STATUSES and not _has_waf_headers(resp)):
-            resp.close()  # 关闭原 HEAD response 释放连接到 pool
-            resp = safe_get(full_url, timeout=timeout, stream=True, allow_redirects=True)
-            if resp is None:
-                return platform, None, STATUS_NETWORK_ERROR
-        # 成功路径也必须 close，否则 150 线程 × 千平台下连接池被 GC 才回收
-        try:
-            if resp.status_code != 200:
-                status = STATUS_WAF if _is_blocked_response(resp) else STATUS_NOT_FOUND
-                return platform, None, status
-            # GET 回退拿到了响应体（HEAD 为空）→ 顺手排除「200 的拦截页」
-            if _detect_waf(_read_body_prefix(resp, WAF_SNIFF_BYTES)):
-                return platform, None, STATUS_WAF
-            return platform, full_url, STATUS_FOUND
-        except (OSError, ValueError, requests.exceptions.RequestException):
-            return platform, None, STATUS_NETWORK_ERROR
-        finally:
-            resp.close()
-
-    # ---- 2b. 需要 body → stream + 只读前 64KB ----
-    resp = safe_get(full_url, timeout=timeout, stream=True, allow_redirects=True)
+    # 一律用 GET:不少站点对 HEAD 的回答和 GET 不一样(OK.ru、CamSoda 对不存在的用户也回 200,Kaggle 反过来),
+    # 省那点流量换来的是误报和漏报。响应体按需读取,得出结论就断开。
+    resp = safe_get(probe_url, timeout=timeout, stream=True, headers=dict(platform.headers), allow_redirects=True)
     if resp is None:
         return platform, None, STATUS_NETWORK_ERROR
     try:
-        if resp.status_code != 200:
-            status = STATUS_WAF if _is_blocked_response(resp) else STATUS_NOT_FOUND
-            return platform, None, status
-        body = _read_body_prefix(resp, 65536).lower()
+        status = _status_from_code(platform, resp)
+        if status is None and platform.redirect and username.lower() not in urllib.parse.unquote(str(resp.url)).lower():
+            status = STATUS_NOT_FOUND
+        if status is None:
+            status = _judge_body(platform, username, resp)
     except (OSError, ValueError, requests.exceptions.RequestException):
-        return platform, None, STATUS_NETWORK_ERROR
+        status = STATUS_NETWORK_ERROR
     finally:
-        resp.close()
-
-    # ---- 3. WAF 检测（在 not_found / must_contain 之前）----
-    if _detect_waf(body):
-        return platform, None, STATUS_WAF
-
-    # ---- 4. 平台特定检测 ----
-    for pattern in platform.not_found:
-        if pattern in body:
-            return platform, None, STATUS_NOT_FOUND
-    if platform.must_contain:
-        if not any(pat in body for pat in platform.must_contain):
-            return platform, None, STATUS_NOT_FOUND
-    return platform, full_url, STATUS_FOUND
+        resp.close()  # 不关的话,150 线程 × 几千个平台的连接要等 GC 才回收
+    return platform, full_url if status == STATUS_FOUND else None, status
 
 
 def _make_control_username() -> str:
-    """生成复查用的乱码用户名：12 位小写字母数字、字母开头，实际存在的概率可忽略。"""
-    return 'zq' + secrets.token_hex(5)
+    """生成复查用的乱码用户名:12 位小写字母,实际存在的概率可忽略。
+    只用字母 —— 带数字的名字在一些站点会因为格式不合直接被判「没有」,复查就失去意义。"""
+    return 'zq' + ''.join(secrets.choice('bcdfghjklmnpqrstvwxz') for _ in range(10))
 
 
 def _check_username_verified(platform: 'Platform', username: str, control: str, timeout: float):
@@ -2563,8 +2853,7 @@ def _ask_scan_mode() -> Optional[list]:
         return ['chinese', 'spanish']
     if choice == '4':
         return ['code']
-    # 默认 1：快速 = 全部 cat 减去 'other'
-    return [c for c in CATEGORY_ORDER if c != 'other']
+    return [QUICK_CATEGORY]
 
 
 def track_username(username: str, *, max_workers: int = 150, timeout: float = 5,
@@ -2590,11 +2879,12 @@ def track_username(username: str, *, max_workers: int = 150, timeout: float = 5,
     max_workers = _cap_workers(max_workers)
     # 校验 categories：未知类别返回 error 而非静默扫 0 个
     if categories:
-        unknown = [c for c in categories if c not in CATEGORY_ORDER]
+        unknown = [c for c in categories if c not in CATEGORY_ORDER and c != QUICK_CATEGORY]
         if unknown:
             return {'_error': t('err.unknown_category', unknown=', '.join(unknown),
-                                valid=', '.join(CATEGORY_ORDER))}
-        platforms_to_scan = [p for p in _get_platforms() if p.category in categories]
+                                valid=', '.join([QUICK_CATEGORY, *CATEGORY_ORDER]))}
+        popular = {p.name for p in _popular_platforms()} if QUICK_CATEGORY in categories else set()
+        platforms_to_scan = [p for p in _get_platforms() if p.category in categories or p.name in popular]
     else:
         platforms_to_scan = _get_platforms()
     found: dict = {}
@@ -3375,7 +3665,7 @@ def _server_info(ip: str) -> dict:
     """一个 IP 属于哪家服务商、在哪个国家。查不到时只有 ip。"""
     out: dict = {'ip': ip, 'provider': None, 'asn': None, 'country_code': None, 'country': None, 'city': None}
     try:
-        if not ipaddress.ip_address(ip).is_global:
+        if _special_ip_kind(ipaddress.ip_address(ip)):
             return {**out, 'provider': t('whois.private_ip')}
     except ValueError:
         return out
@@ -3409,14 +3699,14 @@ def _domain_infrastructure(host: str, base: str) -> dict:
     cdn = next((name for hop in (web.get('cname') or '').split(' → ')
                 if hop and (name := _provider_name(hop, _CDN_PROVIDERS))), None)
     cdn = cdn or next((_CDN_ASNS[s['asn']] for s in servers if s['asn'] in _CDN_ASNS), None)
-    exchanges = [r['exchange'] for r in mx.get('records') or [] if r['exchange']]
-    no_mail = mx.get('_error_kind') == MX_ERR_NO_MX or (not exchanges and 'records' in mx)
+    exchanges = [r['exchange'] for r in mx.get('records') or []]
+    no_mail = mx.get('_error_kind') in (MX_ERR_NO_MX, MX_ERR_NULL_MX)
     infra = {
         'server_host':   web['host'] if ips and web['host'] != base else None,
         'servers':       servers,
         'cdn':           cdn,
         'dns_provider':  _provider_of_hosts(name_servers, base, _DNS_PROVIDERS),
-        'mail_provider': t('whois.no_mail') if no_mail else _provider_of_hosts(exchanges, base, _MAIL_PROVIDERS),
+        'mail_provider': t('whois.no_mail') if no_mail else mx.get('provider'),
         'mail_servers':  exchanges,
         'name_servers':  name_servers,
     }
@@ -3481,7 +3771,11 @@ def mx_lookup(domain: str) -> dict:
         [{'preference': r.preference, 'exchange': str(r.exchange).rstrip('.')} for r in answers],
         key=lambda r: r['preference'],
     )
-    return {'domain': domain, 'records': records}
+    exchanges = [r['exchange'] for r in records if r['exchange']]
+    if not exchanges:           # RFC 7505:唯一一条 MX 指向「.」= 这个域名不收邮件
+        return {'_error': t('err.null_mx', domain=domain), '_error_kind': MX_ERR_NULL_MX}
+    return {'domain': domain, 'provider': _provider_of_hosts(exchanges, _registrable_domain(domain), _MAIL_PROVIDERS),
+            'records': records}
 
 
 # Email 本地部分：ASCII；domain 部分允许 IDN（先转 punycode 再校验）
@@ -3536,6 +3830,7 @@ def _normalize_domain(domain: str) -> Optional[str]:
 # 容易误判，比如 'NoNameservers' 含 'no' 会被错归为 no_mx；改用显式枚举）
 MX_ERR_NXDOMAIN = 'nxdomain'
 MX_ERR_NO_MX = 'no_mx'
+MX_ERR_NULL_MX = 'null_mx'      # 域名声明自己不收邮件
 MX_ERR_INVALID_DOMAIN = 'invalid_domain'
 MX_ERR_NO_DNS_DEP = 'no_dns_dep'
 MX_ERR_DNS_FAILED = 'dns_failed'
@@ -4172,7 +4467,7 @@ def _probe_one_subdomain(host: str, timeout: float = SUBDOMAIN_HTTP_PROBE_TIMEOU
                 # 仅对 2xx/3xx 抽,4xx/5xx 的 body 通常是 CF 错误页,无业务 host 引用
                 if parent_domain and 200 <= resp.status_code < 400:
                     out['extracted_hosts'] = _extract_hosts_from_body(body, parent_domain)
-            except (OSError, ValueError, requests.exceptions.RequestException):
+            except (OSError, ValueError, urllib3.exceptions.HTTPError, requests.exceptions.RequestException):
                 pass
             return out
         finally:
@@ -4465,8 +4760,7 @@ def _format_source_breakdown(data: dict) -> str:
       – 未安装  可选工具没装(subfinder),没参与
 
     输入:enumerate_subdomains() 输出 dict
-    输出:`✓ certspotter: 21  ○ crtsh: 0  ○ otx: 0  ✗ wayback (错误)  ✓ subfinder: 20`
-         (单行紧凑,保留空格分隔以便长行 wrap 不切坏)
+    输出:`✓ certspotter: 21 · ○ crtsh: 0 · ○ otx: 0 · ✗ wayback (错误) · ✓ subfinder: 20`
     """
     sources = data.get('sources') or {}
     errors = (data.get('_stats') or {}).get('errors') or {}
@@ -4487,7 +4781,7 @@ def _format_source_breakdown(data: dict) -> str:
                 parts.append(f'✓ {name}: {n}')
             else:
                 parts.append(f'○ {name}: 0')
-    return '  '.join(parts)
+    return ' · '.join(parts)
 
 
 def _format_source_errors(errors: Any) -> str:
@@ -5112,13 +5406,14 @@ def _crawl_domain_for_emails(domain: str, *,
                              max_depth: int = DOMAIN_EMAIL_DEFAULT_DEPTH,
                              workers: int = DOMAIN_EMAIL_DEFAULT_WORKERS,
                              obey_robots: bool = True,
-                             show_progress: bool = True) -> dict:
+                             show_progress: bool = True,
+                             page_limit: Optional[Callable[[int], int]] = None) -> dict:
     """深度爬取 domain,返回 {emails: set, pages_crawled: int, sitemap_found: bool, ...}.
 
     起点:robots.txt + sitemap.xml + 主页 + DOMAIN_EMAIL_PRIORITY_PATHS。
-    BFS 跟内部链接,深度限制,礼貌速率限制(单域 500ms 间隔)。"""
-    # 注:workers 参数仅为 API 兼容保留 —— 单 target 内是串行 BFS(共享 500ms 速率窗口),
-    # 并行发生在 enumerate_domain_emails 的多 target 层。
+    BFS 跟内部链接,深度限制,礼貌速率限制(单域 500ms 间隔)。
+    page_limit(已用页数) → 当前允许的页数,供调用方边爬边定预算(0 = 停止);不给就用 max_pages。
+    两次请求的间隔固定,但不干等响应:最多 workers 个请求同时在路上 —— 响应慢的网站不会拖成一页一页地爬。"""
     target = domain.lower().rstrip('.')
     found_emails: set[str] = set()
     page_emails: dict = {}  # email → first 出现的 page url(用于 source 元数据)
@@ -5157,17 +5452,9 @@ def _crawl_domain_for_emails(domain: str, *,
     #    (旧实现 list.pop(0) + 同一导航链接每页重复入队,大站队列会膨胀到数万条)
     enqueued: set[str] = set(ordered_seeds)
     queue: deque = deque((u, 0) for u in dict.fromkeys(ordered_seeds))
-    last_request_ts = 0.0
 
     def _fetch_page(url: str) -> Optional[str]:
-        """拉取一页 HTML,返 text 或 None。每域 500ms 速率限制(简单 sleep,
-        多 worker 共享同一速率窗口防被封)。"""
-        nonlocal last_request_ts
-        # 速率限制
-        elapsed_ms = (time.time() - last_request_ts) * 1000
-        if elapsed_ms < DOMAIN_EMAIL_RATE_LIMIT_MS:
-            time.sleep((DOMAIN_EMAIL_RATE_LIMIT_MS - elapsed_ms) / 1000.0)
-        last_request_ts = time.time()
+        """拉取一页 HTML,返 text 或 None。"""
         resp = safe_get(url, timeout=DOMAIN_EMAIL_PAGE_TIMEOUT, stream=True)
         if resp is None or resp.status_code != 200:
             return None
@@ -5184,49 +5471,63 @@ def _crawl_domain_for_emails(domain: str, *,
                 chunks.append(chunk)
                 remaining -= len(chunk)
             return b''.join(chunks).decode('utf-8', errors='replace')
-        except (OSError, ValueError, requests.exceptions.RequestException):
+        except (OSError, ValueError, urllib3.exceptions.HTTPError, requests.exceptions.RequestException):
             return None
         finally:
             resp.close()
 
+    def _next_page() -> Optional[tuple[str, int]]:
+        """队列里下一个该请求的地址(跳过 robots.txt 不让爬的、不属于本站的)。"""
+        nonlocal robots_skipped
+        while queue:
+            url, depth = queue.popleft()
+            if _is_path_disallowed(url, disallows):
+                robots_skipped += 1
+                continue
+            try:
+                scheme = urllib.parse.urlsplit(url).scheme
+            except ValueError:
+                continue
+            if scheme in ('http', 'https') and _url_in_domain(url, target):
+                return url, depth
+        return None
+
     started = time.time()
-    # 简单串行 BFS(多 worker 互相速率限制反而难协调,单域抓取 500 ms*200 页=100s 可接受)
-    while queue and pages_crawled < max_pages:
-        if (time.time() - started) > DOMAIN_EMAIL_TOTAL_TIMEOUT:
-            break
-        url, depth = queue.popleft()
-        # robots.txt 拒绝
-        if _is_path_disallowed(url, disallows):
-            robots_skipped += 1
-            continue
-        # 仅 http(s) + 同主域(含子域)
-        try:
-            scheme = urllib.parse.urlsplit(url).scheme
-        except ValueError:
-            continue
-        if scheme not in ('http', 'https') or not _url_in_domain(url, target):
-            continue
-        body = _fetch_page(url)
-        if body is None:
-            continue
-        pages_crawled += 1
-        # 提取邮箱
-        for email in _extract_emails_from_text(body, target):
-            if email not in found_emails:
-                found_emails.add(email)
-                page_emails[email] = url
-        # v1.6.11:进度反馈改用 \n + target 前缀(支持并行多 target 不交织)
-        # 频率从每 10 → 20 页(降噪声),且不再用 \r(并行时 \r 会被其它 target 覆盖)
-        if (show_progress and pages_crawled % DOMAIN_EMAIL_PROGRESS_EVERY == 0
-                and sys.stderr.isatty()):
-            with _DEMAIL_PROGRESS_LOCK:
-                sys.stderr.write(
-                    f"   [{target}] pages={pages_crawled}/{max_pages} "
-                    f"emails={len(found_emails)} queue={len(queue)}\n"
-                )
-                sys.stderr.flush()
-        # 深度未到则提取内部链接入队
-        if depth < max_depth:
+    last_request_ts = 0.0
+    # 按发出的顺序处理响应(不是谁先回来先处理谁),同一个网站每次爬到的页面才会一样
+    in_flight: deque = deque()          # (地址, 深度, future)
+    window = 1                          # 先单独看首页:上面链到的联系页要排到其它页面前面
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        while True:
+            while len(in_flight) < window:
+                used = pages_crawled + len(in_flight)
+                if used >= min(max_pages, page_limit(used) if page_limit else max_pages):
+                    break
+                if time.time() - started > DOMAIN_EMAIL_TOTAL_TIMEOUT or (page := _next_page()) is None:
+                    break
+                time.sleep(max(0.0, last_request_ts + DOMAIN_EMAIL_RATE_LIMIT_MS / 1000.0 - time.time()))
+                last_request_ts = time.time()
+                in_flight.append((*page, pool.submit(_fetch_page, page[0])))
+            if not in_flight:
+                break
+            url, depth, future = in_flight.popleft()
+            body = future.result()
+            window = max(1, workers)
+            if body is None:
+                continue
+            pages_crawled += 1
+            for email in _extract_emails_from_text(body, target):
+                if email not in found_emails:
+                    found_emails.add(email)
+                    page_emails[email] = url
+            # 进度用「\n + 目标前缀」而不是 \r:几个目标同时在爬,\r 会互相覆盖
+            if show_progress and pages_crawled % DOMAIN_EMAIL_PROGRESS_EVERY == 0 and sys.stderr.isatty():
+                with _DEMAIL_PROGRESS_LOCK:
+                    sys.stderr.write(f"   [{target}] pages={pages_crawled}/{max_pages} "
+                                     f"emails={len(found_emails)} queue={len(queue)}\n")
+                    sys.stderr.flush()
+            if depth >= max_depth:
+                continue
             for m in _HREF_RE.finditer(body):
                 href = m.group(1).strip()
                 if not href:
@@ -5339,6 +5640,31 @@ def _verify_smtp(email: str, *, helo_domain: str = 'spyeyes.osint',
         return False, f'smtp connect failed: {e}'
 
 
+DOMAIN_EMAIL_TARGET_WORKERS = 5          # 同时爬几个子域名(每个各守 500ms 间隔)
+# 子域名里一般没有给人看的页面:排到最后,预算有剩才爬
+_MACHINE_HOST_RE = re.compile(r'(?:^|[.-])(?:api|cdn|static|assets?|img|images?|media|files?|dev|test|testing|stag(?:e|ing)|beta|'
+                              r'status|monitor|git|ci|build\w*|sso|auth|login|vpn|ns\d*|mx\d*|smtp|imap|autodiscover)(?:\d*)(?:[.-]|$)')
+_PEOPLE_HOST_RE = re.compile(r'contact|about|team|people|staff|support|help|press|career|jobs|communit|lists?\b|mail|members|uk\b')
+
+
+def _rank_crawl_targets(subdomains: list, domain: str) -> list[str]:
+    """值得爬的子域名,最可能写着邮箱的在前。打不开的(4xx / 5xx、没有网站)不爬;
+    www 就是主站、标题和 IP 都相同的是同一个页面,也不重复爬。"""
+    rows, seen = [], set()
+    for sub in subdomains:
+        host, status, title = sub.get('host') or '', sub.get('http_status'), sub.get('title')
+        if not sub.get('alive') or not isinstance(status, int) or status >= 400 or host in (domain, f'www.{domain}'):
+            continue
+        page = (title, tuple(sub.get('a') or ()))
+        if title and page in seen:
+            continue
+        seen.add(page)
+        name = host[:-len(domain) - 1] if host.endswith(f'.{domain}') else host
+        rank = 0 if _PEOPLE_HOST_RE.search(name) else 2 if _MACHINE_HOST_RE.search(name) else 1
+        rows.append((rank, name.count('.'), name, host))
+    return [host for *_, host in sorted(rows)]
+
+
 def enumerate_domain_emails(domain: str, *,
                            crawl: bool = True,
                            include_subdomains: bool = True,
@@ -5350,10 +5676,11 @@ def enumerate_domain_emails(domain: str, *,
                            verify_smtp: bool = False,
                            show_progress: bool = True) -> dict:
     """域名邮箱枚举主入口。
-    - 阶段 1:crt.sh + WHOIS 拉被动数据
-    - 阶段 2:深度爬取主域(可选 include_subdomains 复用 enumerate_subdomains 拿 alive 子域)
-    - 阶段 3:[可选] 模式生成 — 需 guess_names 输入
-    - 阶段 4:[可选] SMTP 验证 — verify_smtp=True
+    - 同时进行:查公开数据源、爬主站、发现子域名;子域名找到后挑最可能有邮箱的接着爬
+    - 可选:按姓名生成常见写法(guess_names)、SMTP 验证(verify_smtp)
+
+    页数预算 max_pages 是总数:主站至少拿一半,其余分给子域名(每个不少于 DOMAIN_EMAIL_MIN_PAGES_PER_TARGET 页,
+    不够分的就不爬);子域名用不完的归主站。
 
     返回结构:
       {'domain': str,
@@ -5380,123 +5707,92 @@ def enumerate_domain_emails(domain: str, *,
         if page and not rec['page']:
             rec['page'] = page
 
-    # 阶段 1:被动数据源 — v1.6.0:全 6 源并发(crt.sh/whois/bing/ddg/wayback/github)
-    # 总耗时 ≈ 最慢源(通常 wayback 30s),而非顺序累加(老版 ~120s)
-    if show_progress:
-        _stage_log(f"\n {Color.Cy}{t('demails.stage_passive')}{Color.Reset}")
-    source_errors: dict = {}
-    with ThreadPoolExecutor(max_workers=len(DOMAIN_EMAIL_SOURCES)) as ex:
-        future_to_name = {ex.submit(_run_source, fn, domain): name
-                          for name, fn in DOMAIN_EMAIL_SOURCES.items()}
-        for src_fut in as_completed(future_to_name):
-            name = future_to_name[src_fut]
-            try:
-                emails, failure = src_fut.result()
-            except Exception as e:
-                source_errors[name] = type(e).__name__
-                if show_progress:
-                    _stage_log(f"   {Color.Re}{t('demails.source_err', name=name, err=type(e).__name__)}{Color.Reset}")
-                continue
-            if failure:
-                source_errors[name] = failure
-                if show_progress:
-                    _stage_log(f"   {Color.Ye}{t('demails.source_err', name=name, err=_source_error_text(failure))}{Color.Reset}")
-                continue
-            for addr in emails:
-                _add(addr, name)
-            if show_progress:
-                color = Color.Gr if emails else Color.Bl
-                _stage_log(f"   {color}[{name:>8}] {len(emails)} "
-                           f"{t('demails.found_emails')}{Color.Reset}")
-
-    # 阶段 2:深度爬取
-    pages_crawled_total = 0
-    sitemap_found_any = False
-    targets_skipped = 0
-    robots_skipped_total = 0
-    if crawl:
-        targets_to_crawl = [domain]
-        if include_subdomains and HAS_DNS:
-            if show_progress:
-                _stage_log(f"\n {Color.Cy}{t('demails.stage_subdomain')}{Color.Reset}")
-            # v1.6.6:probe=True 拿 HTTP 状态,后续过滤掉非 web 子域
-            # (mail/pop/smtp/dns 这种 DNS 解析但没 HTTP 服务的,爬了也是空)
-            # 之前 probe=False 时,linux.do 33 个子域全爬,大部分死站等超时,5+ 分钟
-            sub_result = enumerate_subdomains(domain, probe=True,
-                                              show_progress=show_progress)
-            if isinstance(sub_result, dict) and 'subdomains' in sub_result:
-                # v1.6.6:只取 HTTP 响应的(http_status not None = 真有 web 服务)
-                # 4xx/5xx 也算(服务器在,只是要认证) — 过滤掉的是连不上的纯 DNS 主机
-                http_alive = [s['host'] for s in sub_result['subdomains']
-                              if s.get('alive') and s.get('http_status') is not None]
-                # 排除主域自己,加 web-responsive 子域
-                for h in http_alive:
-                    if h != domain and h not in targets_to_crawl:
-                        targets_to_crawl.append(h)
-            if show_progress:
-                _stage_log(f"   {Color.Gr}{len(targets_to_crawl)} "
-                           f"{t('demails.target_count')}{Color.Reset}")
-
-        # max_pages 是**总**页数预算,按 target 数均分。每个 target 至少要
-        # DOMAIN_EMAIL_MIN_PAGES_PER_TARGET 页才值得爬,所以目标数上限 = 预算 // 这个数,
-        # 超出的子域不爬(记入 _stats.targets_skipped 并提示)。
-        # 之前目标数不设上限、又给每个目标保底 10 页:60 个活跃子域 + `--max-pages 200`
-        # 实际上限变成 610 页,每个目标还各有 5 分钟超时,大域名能跑一个多小时。
-        # (v1.6.11 曾加固定上限 min(100, ...),把单 target 的 200 / 500 静默压成 100 页 —— 也不对。)
-        max_targets = max(1, max_pages // DOMAIN_EMAIL_MIN_PAGES_PER_TARGET)
-        targets_skipped = max(0, len(targets_to_crawl) - max_targets)
-        if targets_skipped:
-            targets_to_crawl = targets_to_crawl[:max_targets]  # 主域排在最前,始终保留
-            if show_progress:
-                _stage_log(f"   {Color.Ye}{t('demails.targets_capped', skipped=targets_skipped)}{Color.Reset}")
+    def _log(text: str, color: str = '', lead: str = '   ') -> None:
         if show_progress:
-            _stage_log(f"\n {Color.Cy}{t('demails.stage_crawl', n=len(targets_to_crawl))}{Color.Reset}")
-        per_target = max(1, max_pages // len(targets_to_crawl))
-        total_targets = len(targets_to_crawl)
+            _stage_log(f"{lead}{color or Color.Gr}{text}{Color.Reset}")
 
-        # v1.6.6:多 target 并行爬(workers=3,平衡速度 vs 礼貌)
-        # v1.6.11:并行时仍保留进度反馈(用 [target] 前缀防交织,不再 silent)
-        TARGET_PARALLEL_WORKERS = 3
-        crawl_results: dict = {}
+    main_floor = min(max_pages, max(DOMAIN_EMAIL_MIN_PAGES_PER_TARGET, max_pages // 2))
+    slots = (max_pages - main_floor) // DOMAIN_EMAIL_MIN_PAGES_PER_TARGET
+    want_subdomains = crawl and include_subdomains and HAS_DNS and slots > 0
+    stop = threading.Event()                    # Ctrl-C 之后让还在爬的线程尽快收工
 
-        def _crawl_one(target):
-            # v1.6.11:show_progress 透传 — 内部用 [target] 前缀的非 \r 行,
-            # 多线程交织也不会乱(加上 _stderr_lock 保护原子写)
-            return target, _crawl_domain_for_emails(
-                target, max_pages=per_target, max_depth=max_depth,
-                workers=workers, obey_robots=obey_robots,
-                show_progress=show_progress)
+    def _find_targets() -> tuple[list[str], int]:
+        """(要爬的子域名, 预算不够没排上的个数)"""
+        found = enumerate_subdomains(domain, probe=True, show_progress=False)
+        hosts = _rank_crawl_targets(found.get('subdomains') or [], domain)
+        return hosts[:slots], max(0, len(hosts) - slots)
 
-        with ThreadPoolExecutor(max_workers=min(TARGET_PARALLEL_WORKERS, total_targets)) as ex:
-            futures = {ex.submit(_crawl_one, tgt): (idx + 1, tgt)
-                       for idx, tgt in enumerate(targets_to_crawl)}
-            done_count = 0
-            try:
-                for fut in as_completed(futures):
-                    idx, tgt = futures[fut]
-                    done_count += 1
-                    try:
-                        _, crawl_result = fut.result()
-                    except Exception as e:
-                        if show_progress:
-                            _stage_log(f"   {Color.Re}{t('demails.source_err', name=tgt, err=type(e).__name__)}{Color.Reset}")
+    def _crawl(target: str, pages: int, limit: Callable[[int], int]) -> dict:
+        return _crawl_domain_for_emails(
+            target, max_pages=pages, max_depth=max_depth, workers=workers, obey_robots=obey_robots,
+            show_progress=show_progress, page_limit=lambda used: 0 if stop.is_set() else limit(used))
+
+    def _main_limit(used: int) -> int:
+        """主站先爬自己那一半;爬完了再等子域名的数量定下来,看还剩多少可以用。"""
+        if used < main_floor or plan is None:
+            return main_floor if plan is not None else max_pages
+        try:
+            hosts = plan.result()[0]
+        except Exception:
+            return max_pages
+        return max_pages - len(hosts) * ((max_pages - main_floor) // len(hosts)) if hosts else max_pages
+
+    _log(t('demails.stage_collect' if crawl else 'demails.stage_passive'), Color.Cy, '\n ')
+    source_errors: dict = {}
+    pages_crawled_total = targets_skipped = robots_skipped_total = 0
+    sitemap_found_any = False
+    main_ex = ThreadPoolExecutor(max_workers=len(DOMAIN_EMAIL_SOURCES) + 2)
+    subs_ex = ThreadPoolExecutor(max_workers=DOMAIN_EMAIL_TARGET_WORKERS)
+    pending: dict = {main_ex.submit(_run_source, fn, domain): ('source', name) for name, fn in DOMAIN_EMAIL_SOURCES.items()}
+    plan: Optional[Future] = main_ex.submit(_find_targets) if want_subdomains else None
+    if plan is not None:
+        pending[plan] = ('plan', 'subdomains')
+    if crawl:
+        pending[main_ex.submit(_crawl, domain, max_pages, _main_limit)] = ('crawl', domain)
+    try:
+        while pending:
+            for fut in wait(pending, return_when=FIRST_COMPLETED).done:
+                kind, name = pending.pop(fut)
+                try:
+                    result = fut.result()
+                except Exception as e:
+                    if kind == 'source':
+                        source_errors[name] = type(e).__name__
+                    _log(t('demails.source_err', name=name, err=type(e).__name__), Color.Re)
+                    continue
+                if kind == 'source':
+                    emails, failure = result
+                    if failure:
+                        source_errors[name] = failure
+                        _log(t('demails.source_err', name=name, err=_source_error_text(failure)), Color.Ye)
                         continue
-                    crawl_results[tgt] = crawl_result
-                    for em in crawl_result.get('emails', set()):
-                        _add(em, 'crawl', crawl_result.get('page_map', {}).get(em))
-                    pages_crawled_total += crawl_result.get('pages_crawled', 0)
-                    robots_skipped_total += crawl_result.get('robots_skipped', 0)
-                    sitemap_found_any = sitemap_found_any or crawl_result.get('sitemap_found', False)
-                    if show_progress:
-                        n_pages = crawl_result.get('pages_crawled', 0)
-                        n_emails = len(crawl_result.get('emails', set()))
-                        # 颜色:有结果 = 绿,空目标 = 蓝(信息性,不是错误)
-                        color = Color.Gr if n_emails else Color.Bl
-                        _stage_log(f"   {color}[{done_count}/{total_targets}] "
-                                   f"{tgt}  pages={n_pages} emails={n_emails}{Color.Reset}")
-            except KeyboardInterrupt:
-                ex.shutdown(wait=False, cancel_futures=True)
-                raise
+                    for addr in emails:
+                        _add(addr, name)
+                    _log(f"[{name:>8}] {len(emails)} {t('demails.found_emails')}", Color.Gr if emails else Color.Bl)
+                elif kind == 'plan':
+                    hosts, targets_skipped = result
+                    _log(t('demails.subdomains_planned', n=len(hosts)), Color.Gr if hosts else Color.Bl)
+                    if targets_skipped:
+                        _log(t('demails.targets_capped', skipped=targets_skipped), Color.Ye)
+                    share = (max_pages - main_floor) // len(hosts) if hosts else 0
+                    for host in hosts:
+                        pending[subs_ex.submit(_crawl, host, share, lambda used: max_pages)] = ('crawl', host)
+                else:
+                    for em in result.get('emails', set()):
+                        _add(em, 'crawl', result.get('page_map', {}).get(em))
+                    pages = result.get('pages_crawled', 0)
+                    pages_crawled_total += pages
+                    robots_skipped_total += result.get('robots_skipped', 0)
+                    sitemap_found_any = sitemap_found_any or result.get('sitemap_found', False)
+                    n_emails = len(result.get('emails', set()))
+                    _log(t('demails.crawled', target=name, pages=pages, emails=n_emails), Color.Gr if n_emails else Color.Bl)
+    except KeyboardInterrupt:
+        stop.set()
+        main_ex.shutdown(wait=False, cancel_futures=True)
+        subs_ex.shutdown(wait=False, cancel_futures=True)
+        raise
+    main_ex.shutdown()
+    subs_ex.shutdown()
 
     # 阶段 3:模式生成(opt-in)
     if guess_names:
@@ -5911,8 +6207,7 @@ def do_investigate(target: str, *,
                 # v1.8.0:从串行改并行 — outer 4 邮箱 × inner 50 worker = 200 总线程
                 # (持平单 user 默认 150,单平台 burst 风险≈不变 因为 4 outer 同时打同一平台
                 # 概率极低:每个 outer 同一时刻只有 1/1700 概率打 GitHub)
-                # quick 模式跳过 other 长尾(2963 → ~1750 平台)
-                cats = [c for c in CATEGORY_ORDER if c != 'other'] if quick else None
+                cats = [QUICK_CATEGORY] if quick else None
 
                 def _scan_one_email(payload: tuple) -> tuple:
                     """子线程:跑 track_username,返回 (addr, local, result_or_error_dict)。"""
@@ -6023,51 +6318,156 @@ def print_banner() -> None:
 """)
 
 
+def _map_url(lat: float, lon: float) -> str:
+    return f'https://www.google.com/maps?q={lat},{lon}'
+
+
+def _print_sections(sections: list) -> None:
+    """[(标题, [(标签, 值), ...]), ...] → 终端分节输出,各节的冒号对齐。"""
+    width = max([12, *(display_width(label) for _, rows in sections for label, _ in rows)])
+    for title, rows in sections:
+        print(f"\n {Color.Cy}{title}{Color.Reset}")
+        for label, value in rows:
+            print_field(label, value, width=width)
+
+
+def _flat_record(data: dict, nested: tuple) -> dict:
+    """把 nested 里列的子对象展开一层:{'connection': {'asn': 1}} → {'connection.asn': 1}。"""
+    flat: dict = {}
+    for key, value in data.items():
+        if key in nested and isinstance(value, dict):
+            flat.update({f'{key}.{k}': v for k, v in value.items()})
+        else:
+            flat[str(key)] = value
+    return flat
+
+
+def _sections_of(groups: list, flat: dict, known: frozenset) -> list:
+    """去掉空行和空节;接口新增的、不认识的字段原样列在最后,不悄悄丢掉。"""
+    rest = [(k, _report_value(v)) for k, v in flat.items()
+            if k not in known and k not in _RECORD_SKIP and not k.startswith('_') and v not in (None, '', [], {})]
+    groups = [(title, [(label, value) for label, value in rows if value not in (None, '')]) for title, rows in groups]
+    return [(title, rows) for title, rows in [*groups, (t('report.other'), rest)] if rows]
+
+
+# 首都、国际区号、大洲这类与查询目的无关的字段不展示,JSON / CSV 里仍然完整保留
+_IP_KNOWN = frozenset({
+    'ip', 'type', 'country', 'country_code', 'region', 'region_code', 'city', 'postal', 'latitude', 'longitude', 'is_eu',
+    'continent', 'calling_code', 'capital', 'flag', 'connection', 'timezone', 'connection.asn', 'connection.org',
+    'connection.isp', 'connection.domain', 'connection.type', 'connection.rir', 'timezone.id', 'timezone.abbr', 'timezone.utc',
+    'readme'})
+# 接口给的网络用途 → 翻译 key;没见过的值原样显示
+_IP_NETWORK_KINDS = {'hosting': 'ip.net_hosting', 'isp': 'ip.net_isp', 'business': 'ip.net_business', 'education': 'ip.net_education'}
+
+
+def _ip_sections(data: dict) -> list:
+    """IP 归属的各个小节,终端和报告共用。"""
+    flat = _flat_record(data, ('connection', 'timezone', 'flag'))
+    try:
+        lat, lon = float(data['latitude']), float(data['longitude'])
+        spot, link = f'{lat}, {lon}', _map_url(lat, lon)
+    except (KeyError, TypeError, ValueError):
+        spot = link = ''
+    org, isp, asn, usage = (flat.get(f'connection.{k}') for k in ('org', 'isp', 'asn', 'type'))
+    clock = ', '.join(x for x in (flat.get('timezone.abbr'), f"UTC{flat['timezone.utc']}" if flat.get('timezone.utc') else '') if x)
+    zone = f"{flat.get('timezone.id') or ''} ({clock})".strip() if clock else flat.get('timezone.id')
+    return _sections_of([
+        (t('ip.section_place'), [
+            (t('field.country'), localized_country(data.get('country_code'), data['country']) if data.get('country') else ''),
+            (t('field.region'), data.get('region')), (t('field.city'), data.get('city')), (t('field.postal'), data.get('postal')),
+            (t('field.coordinates'), spot), (t('field.maps'), link), (t('field.timezone'), zone),
+            (t('field.is_eu'), _report_value(data['is_eu']) if isinstance(data.get('is_eu'), bool) else '')]),
+        (t('ip.section_network'), [
+            (t('field.org'), org), (t('field.isp'), isp if isp != org else ''), (t('field.asn'), f'AS{asn}' if asn else ''),
+            (t('field.domain'), flat.get('connection.domain')),
+            (t('field.net_kind'), t(_IP_NETWORK_KINDS[usage]) if usage in _IP_NETWORK_KINDS else usage)]),
+    ], flat, _IP_KNOWN)
+
+
 def print_ip_info(ip: str, data: dict) -> None:
     _print_section_header('section.ip', equals=13)
     print()
     if '_error' in data:
         print(f" {Color.Re}{t('err.query_failed', msg=data['_error'])}{Color.Reset}")
         return
-    print_field(t('field.target_ip'),    ip)
-    print_field(t('field.ip_type'),      data.get('type'))
-    print_field(t('field.country'),      localized_country(data.get('country_code'), data.get('country', '')))
-    print_field(t('field.country_code'), data.get('country_code'))
-    print_field(t('field.city'),         data.get('city'))
-    print_field(t('field.continent'),    data.get('continent'))
-    print_field(t('field.region'),       data.get('region'))
-    print_field(t('field.latitude'),     data.get('latitude'))
-    print_field(t('field.longitude'),    data.get('longitude'))
-    try:
-        lat = float(data['latitude'])
-        lon = float(data['longitude'])
-        print_field(t('field.maps'), f"https://www.google.com/maps/@{lat},{lon},8z")
-    except (KeyError, TypeError, ValueError):
-        pass
-    print_field(t('field.is_eu'),         data.get('is_eu'))
-    print_field(t('field.postal'),        data.get('postal'))
-    print_field(t('field.calling_code'),  data.get('calling_code'))
-    print_field(t('field.capital'),       data.get('capital'))
-    flag = data.get('flag') or {}
-    print_field(t('field.flag'),          flag.get('emoji', ''))
-    conn = data.get('connection') or {}
-    print_field(t('field.asn'),           conn.get('asn'))
-    print_field(t('field.org'),           conn.get('org'))
-    print_field(t('field.isp'),           conn.get('isp'))
-    print_field(t('field.domain'),        conn.get('domain'))
-    tz = data.get('timezone') or {}
-    print_field(t('field.timezone_id'),   tz.get('id'))
-    print_field(t('field.timezone_abbr'), tz.get('abbr'))
-    print_field(t('field.utc_offset'),    tz.get('utc'))
+    print_field(t('field.target_ip'), f"{ip} ({data['type']})" if data.get('type') else ip, width=12)
+    _print_sections(_ip_sections(data))
 
 
-def print_my_ip(ip: Optional[str]) -> None:
+def _myip_verdict(data: dict) -> tuple[str, str]:
+    """本机 IP 的结论:(等级, 文字)。等级 warn = 需要留意,note = 一般说明。"""
+    if data.get('proxied'):
+        return ('warn', t('myip.leak_v6')) if data.get('ipv6_leak') else ('note', t('myip.proxied'))
+    if data.get('proxied') is False:
+        return 'note', t('myip.proxy_unused' if data.get('via') else 'myip.no_proxy')
+    return 'warn', t('myip.unknown_via' if data.get('via') else 'myip.unknown')
+
+
+def _myip_rows(brief: dict) -> list:
+    """一个 IP 的归属 → [(标签, 值)]。"""
+    place = ' · '.join(str(x) for x in (localized_country(brief.get('country_code'), brief.get('country') or ''),
+                                        brief.get('region'), brief.get('city')) if x)
+    isp = str(brief.get('isp') or '') + (f" (AS{brief['asn']})" if brief.get('asn') else '')
+    return [(label, value) for label, value in ((t('myip.address'), brief.get('ip')), (t('report.place'), place),
+                                                (t('myip.isp'), isp.strip())) if value]
+
+
+def _myip_sections(data: dict) -> list:
+    """本机 IP 的各个小节:[(标题, [(标签, 值), ...]), ...]。终端和报告共用。"""
+    out = []
+    if data.get('proxied'):
+        out = [(t('myip.section_exit'), _myip_rows(data.get('exit') or {'ip': data.get('ip')})),
+               (t('myip.section_real'), _myip_rows(data['real']))]
+    elif data.get('ip'):
+        out = [(t('myip.section_public'), _myip_rows(data.get('exit') or {'ip': data['ip']}))]
+    if data.get('ipv6'):
+        out.append((t('myip.section_v6'), _myip_rows(data['ipv6'])))
+    local = [(t('myip.lan'), data.get('lan_ip')), (t('myip.interface'), data.get('interface')),
+             (t('myip.via'), t(f"myip.via_{data['via']}") if data.get('via') else '')]
+    if any(value for _, value in local):
+        out.append((t('myip.section_local'), [(label, value) for label, value in local if value]))
+    return out
+
+
+def print_my_ip(data: dict) -> None:
     _print_section_header('section.my_ip')
-    if ip is None:
+    if '_error' in data:
         print(f"\n {Color.Re}{t('msg.network_failed')}{Color.Reset}")
-    else:
-        print(f"\n {Color.Wh}[{Color.Gr} + {Color.Wh}] {t('msg.your_ip')} : {Color.Gr}{ip}{Color.Reset}")
-    print(f"\n {Color.Wh}=========================================={Color.Reset}")
+        return
+    level, text = _myip_verdict(data)
+    print(f"\n {Color.Ye if level == 'warn' else Color.Wh}{text}{Color.Reset}")
+    _print_sections(_myip_sections(data))
+
+
+_PHONE_KNOWN = frozenset({
+    'location', 'country', 'region_code', 'timezones', 'carrier', 'carrier_note', 'is_valid', 'is_possible', 'international',
+    'mobile_dial', 'national', 'e164', 'country_code', 'number_type', 'carrier_realtime', 'carrier_realtime_hint',
+    'carrier_realtime_error'})
+
+
+def _phone_sections(data: dict) -> list:
+    """号码信息的各个小节,终端和报告共用。"""
+    dial = data.get('mobile_dial')
+    return _sections_of([
+        (t('phone.section_number'), [
+            (t('field.intl_format'), data.get('international')), (t('field.e164_format'), data.get('e164')),
+            (t('field.mobile_dial'), dial if dial != data.get('international') else ''),
+            (t('field.number_type'), data.get('number_type'))]),
+        (t('phone.section_origin'), [
+            (t('field.country'), localized_country(data.get('region_code'), data['country']) if data.get('country') else ''),
+            (t('field.location'), data.get('location')), (t('field.carrier'), data.get('carrier')),
+            (t('field.carrier_realtime'), data.get('carrier_realtime')), (t('field.timezone'), _report_value(data.get('timezones') or ''))]),
+    ], data, _PHONE_KNOWN)
+
+
+def _phone_notes(data: dict) -> list[tuple[str, str]]:
+    """关于运营商的说明:[(等级, 文字)]。等级 error = 实时查询失败。"""
+    notes = [('note', data['carrier_note'])] if data.get('carrier_note') else []
+    if data.get('carrier_realtime_error'):
+        notes.append(('error', data['carrier_realtime_error']))
+    elif data.get('carrier_realtime_hint'):
+        notes.append(('note', data['carrier_realtime_hint']))
+    return [] if data.get('carrier_realtime') else notes
 
 
 def print_phone_info(data: dict) -> None:
@@ -6076,30 +6476,12 @@ def print_phone_info(data: dict) -> None:
     if '_error' in data:
         print(f" {Color.Re}{data['_error']}{Color.Reset}")
         return
-    print_field(t('field.location'),       data['location'],      width=26)
-    print_field(t('field.region_code'),    data['region_code'],   width=26)
-    print_field(t('field.timezone'),       data['timezones'],     width=26)
-    # carrier(号段所属)+ disclaimer 子条
-    print_field(t('field.carrier'),        data['carrier'],       width=26)
-    note = data.get('carrier_note')
-    if note:
-        print(f"     {Color.Bl}↳ {note}{Color.Reset}")
-    # 实时 HLR 运营商(若有)
-    rt = data.get('carrier_realtime')
-    if rt:
-        print_field(t('field.carrier_realtime'), rt, width=26)
-    elif data.get('carrier_realtime_error'):
-        print(f"     {Color.Re}↳ {data['carrier_realtime_error']}{Color.Reset}")
-    elif data.get('carrier_realtime_hint'):
-        print(f"     {Color.Bl}↳ {data['carrier_realtime_hint']}{Color.Reset}")
-    print_field(t('field.is_valid'),       data['is_valid'],      width=26)
-    print_field(t('field.is_possible'),    data['is_possible'],   width=26)
-    print_field(t('field.intl_format'),    data['international'], width=26)
-    print_field(t('field.mobile_dial'),    data['mobile_dial'],   width=26)
-    print_field(t('field.original_num'),   data['national'],      width=26)
-    print_field(t('field.e164_format'),    data['e164'],          width=26)
-    print_field(t('field.country_code'),   data['country_code'],  width=26)
-    print_field(t('field.number_type'),    data['number_type'],   width=26)
+    valid = data.get('is_valid')
+    print(f" {Color.Wh if valid else Color.Ye}{t('phone.valid' if valid else 'phone.invalid')}{Color.Reset}")
+    _print_sections(_phone_sections(data))
+    for level, text in _phone_notes(data):
+        print(f"{chr(10) if level == 'note' and text == data.get('carrier_note') else ''}"
+              f" {Color.Re if level == 'error' else Color.Bl}{text}{Color.Reset}")
 
 
 def _platform_only(d: dict) -> dict:
@@ -6163,20 +6545,17 @@ def print_username_results(results: dict, show_all: bool = False) -> None:
             notes.append(f"{Color.Re}{t('username.note_neterr', n=status_counts[STATUS_NETWORK_ERROR])}{Color.Reset}")
         if notes:
             print(f" {Color.Ye}[ {t('username.note_label')} ] {Color.Reset}" + "  ·  ".join(notes))
+    if found:
+        print(f" {Color.Bl}{t('username.same_person')}{Color.Reset}")
     if not show_all:
         print(f" {Color.Bl}{t('msg.show_all_hint')}{Color.Reset}")
     print()
-    # 按类别分组打印；类别内部按命中可信度排序：
-    #   must_contain（最严格 → 高可信）→ not_found → 仅 HTTP 200（低可信）
-    def _confidence(p):
-        return (2 if p.must_contain else 0) + (1 if p.not_found else 0)
+    # 按类别分组打印;类别内部保持平台库的顺序(名气大的在前)
     for cat in CATEGORY_ORDER:
         cat_platforms = [p for p in _get_platforms() if p.category == cat and p.name in plat_results]
         if not cat_platforms:
             continue
         cat_found_list = [p for p in cat_platforms if plat_results.get(p.name)]
-        # 命中的按可信度降序排（高可信优先 → 真实用户更可能在这）
-        cat_found_list.sort(key=lambda p: (-_confidence(p), p.name))
         cat_found = len(cat_found_list)
         # 默认只显示有命中的类别；--all 时显示所有
         if not show_all and cat_found == 0:
@@ -6184,18 +6563,13 @@ def print_username_results(results: dict, show_all: bool = False) -> None:
         cat_label = t(f'cat.{cat}')
         print(f" {Color.Cy}┌─ {cat_label} ({cat_found}/{len(cat_platforms)}) ─{Color.Reset}")
         if show_all:
-            platforms_to_show = sorted(cat_platforms,
-                                       key=lambda p: (0 if results.get(p.name) else 1,
-                                                      -_confidence(p), p.name))
+            platforms_to_show = cat_found_list + [p for p in cat_platforms if not plat_results.get(p.name)]
         else:
             platforms_to_show = cat_found_list
         for p in platforms_to_show:
             url = plat_results.get(p.name)
-            # 置信度标记：★★★ = must_contain, ★★ = not_found, ★ = 仅 HTTP 200
-            conf = _confidence(p)
-            badge = '★★★' if conf >= 2 else ('★★ ' if conf == 1 else '★  ')
             if url:
-                print(f" {Color.Wh}[ {Color.Gr}+ {Color.Wh}] {Color.Mage}{badge}{Color.Wh} {p.name:28} {Color.Gr}{url}{Color.Reset}")
+                print(f" {Color.Wh}[ {Color.Gr}+ {Color.Wh}] {_pad(p.name, 28)} {Color.Gr}{url}{Color.Reset}")
             else:
                 # 区分「未找到」「WAF 拦截」「无效用户名」
                 p_status = statuses.get(p.name, STATUS_NOT_FOUND)
@@ -6209,7 +6583,7 @@ def print_username_results(results: dict, show_all: bool = False) -> None:
                     note = f"{Color.Re}{t('username.tag_neterr')}{Color.Reset}"
                 else:
                     note = f"{Color.Ye}{t('msg.not_found')}"
-                print(f" {Color.Wh}[ {Color.Re}- {Color.Wh}] {Color.Bl}{badge}{Color.Wh} {p.name:28} {note}{Color.Reset}")
+                print(f" {Color.Wh}[ {Color.Re}- {Color.Wh}] {_pad(p.name, 28)} {note}{Color.Reset}")
         print()
 
 
@@ -6324,6 +6698,8 @@ def print_mx(data: dict) -> None:
         print(f" {Color.Re}{data['_error']}{Color.Reset}")
         return
     print_field(t('field.mx_domain'), data['domain'], width=12)
+    if data.get('provider'):
+        print_field(t('field.mail_provider'), data['provider'], width=12)
     print()
     for r in data['records']:
         print(f"  {Color.Wh}{t('field.priority')} {r['preference']:>4}  →  {Color.Gr}{r['exchange']}{Color.Reset}")
@@ -6870,9 +7246,9 @@ def handle_choice(choice: int, save_dir: Optional[str] = None) -> None:
         print_ip_info(ip, data)
         _interactive_save_prompt(f'ip_{ip}', data, save_dir)
     elif choice == 2:
-        my = show_my_ip()
-        print_my_ip(my)
-        _interactive_save_prompt('myip', {'ip': my}, save_dir)
+        data = lookup_my_ip()
+        print_my_ip(data)
+        _interactive_save_prompt('myip', data, save_dir)
     elif choice == 3:
         num = _ask_input('prompt.input_phone')
         if num is None:
@@ -7198,13 +7574,15 @@ class _Para(NamedTuple):
 
 class _TableBlock(NamedTuple):
     """weights 是各列的相对宽度;kv=True 是「字段 / 值」表。
-    groups 给出每一行属于哪一类,facets 是这些类的 (键, 名称) —— HTML 据此画占比条和筛选按钮。"""
+    groups 给出每一行属于哪一类,facets 是这些类的 (键, 名称) —— HTML 据此画占比条和筛选按钮。
+    under 是 PDF 里另起一行、占满整页宽度的列:A4 纸放不下五列,IP 和 CNAME 挤在窄列里会断成一长条。"""
     cols: list
     rows: list
     weights: tuple
     kv: bool = False
     groups: tuple = ()
     facets: tuple = ()
+    under: tuple = ()
 
 
 class _ListBlock(NamedTuple):
@@ -7238,23 +7616,9 @@ _REPORT_KINDS = {
 }
 # 字段表类命令:结果里的 key → 标签。嵌套对象写成 'connection.asn'。没列出的 key 原样显示,不会丢
 _RECORD_LABELS: dict[str, dict[str, str]] = {
-    'ip': {
-        'ip': 'field.target_ip', 'type': 'field.ip_type', 'country': 'field.country', 'country_code': 'field.country_code',
-        'city': 'field.city', 'region': 'field.region', 'continent': 'field.continent', 'latitude': 'field.latitude',
-        'longitude': 'field.longitude', 'is_eu': 'field.is_eu', 'postal': 'field.postal',
-        'calling_code': 'field.calling_code', 'capital': 'field.capital', 'connection.asn': 'field.asn',
-        'connection.org': 'field.org', 'connection.isp': 'field.isp', 'connection.domain': 'field.domain',
-        'timezone.id': 'field.timezone_id', 'timezone.abbr': 'field.timezone_abbr', 'timezone.utc': 'field.utc_offset'},
-    'phone': {
-        'location': 'field.location', 'region_code': 'field.region_code', 'timezones': 'field.timezone',
-        'carrier': 'field.carrier', 'carrier_realtime': 'field.carrier_realtime', 'is_valid': 'field.is_valid',
-        'is_possible': 'field.is_possible', 'international': 'field.intl_format', 'mobile_dial': 'field.mobile_dial',
-        'national': 'field.original_num', 'e164': 'field.e164_format', 'country_code': 'field.country_code',
-        'number_type': 'field.number_type'},
     'email': {
         'email': 'field.email', 'syntax_valid': 'field.syntax_valid', 'domain': 'field.domain',
         'mx_valid': 'field.mx_valid', 'mx_records': 'section.mx'},
-    'myip': {'ip': 'msg.your_ip'},
 }
 # 接口返回里对读者没有用的 key
 _RECORD_SKIP = frozenset({
@@ -7274,6 +7638,15 @@ def _kv_block(pairs) -> _TableBlock:
     rows = [[_Cell(str(label)), value if isinstance(value, _Cell) else _Cell(_report_value(value))]
             for label, value in pairs if value not in (None, '', [], {}, ())]
     return _TableBlock([t('report.field'), t('report.value')], rows, (27, 73), kv=True)
+
+
+def _section_blocks(sections: list) -> list:
+    """[(标题, [(标签, 值), ...]), ...] → 小标题 + 字段表;值是网址的做成链接。"""
+    out: list = []
+    for title, rows in sections:
+        cells = [(label, _Cell(v, href=v) if isinstance(v, str) and v.startswith('https://') else v) for label, v in rows]
+        out += [_Heading(title), _kv_block(cells)]
+    return out
 
 
 def _record_pairs(cmd: str, data: dict, skip: frozenset = frozenset()) -> list[tuple[str, Any]]:
@@ -7381,7 +7754,8 @@ def _mx_blocks(data: dict) -> list:
         return [_Para(str(data['_error']), 'error')]
     rows = [[_Cell(str(r.get('preference', ''))), _Cell(str(r.get('exchange', '')), kind='code')]
             for r in _dict_items(data.get('records'))]
-    return [_TableBlock([t('report.priority'), t('report.mail_server')], rows, (15, 85))]
+    lead = [_Para(f"{t('field.mail_provider')}: {data['provider']}", 'lead')] if data.get('provider') else []
+    return [*lead, _TableBlock([t('report.priority'), t('report.mail_server')], rows, (15, 85))]
 
 
 def _status_group(sub: dict) -> str:
@@ -7411,7 +7785,9 @@ def _subdomain_table(subs: list) -> _TableBlock:
         columns.append((t('subdomain.col_title'), 22, lambda s: _Cell(s.get('title') or '')))
     facets = tuple((k, t(f'facet.{k}')) for k in ('ok', 'redir', 'warn', 'err', 'noweb')) if probed else ()
     return _TableBlock([c[0] for c in columns], [[c[2](s) for c in columns] for s in subs], tuple(c[1] for c in columns),
-                       groups=tuple(_status_group(s) for s in subs) if probed else (), facets=facets)
+                       groups=tuple(_status_group(s) for s in subs) if probed else (), facets=facets,
+                       under=tuple(i for i, c in enumerate(columns) if c[0] in (t('subdomain.col_ip'), t('subdomain.col_cname')))
+                       if len(columns) > 3 else ())
 
 
 def _subdomain_notes(data: dict) -> list:
@@ -7506,7 +7882,10 @@ def _username_notes(data: dict) -> list:
     notes = [t(f'username.{key}', n=counts[status]) for status, key in (
         (STATUS_WAF, 'note_waf'), (STATUS_UNVERIFIABLE, 'note_unverifiable'),
         (STATUS_INVALID_USERNAME, 'note_skipped'), (STATUS_NETWORK_ERROR, 'note_neterr')) if counts.get(status)]
-    return [_Para(f"{t('username.note_label')}: {' · '.join(notes)}")] if notes else []
+    out = [_Para(f"{t('username.note_label')}: {' · '.join(notes)}")] if notes else []
+    if any(_platform_only(data).values()):
+        out.append(_Para(t('username.same_person')))
+    return out
 
 
 def _username_blocks(data: dict) -> list:
@@ -7693,6 +8072,11 @@ def _report_doc(prefix: str, data: Any) -> _Report:
         blocks = [_ListBlock([_Cell(str(v)) for v in data['permutations']])]
     elif cmd == 'permute' and _is_permute_scan(data):
         summary, blocks = t('report.variations_scanned', n=len(data)), _permute_scan_blocks(data)
+    elif cmd == 'myip' and 'proxied' in data:
+        subject = str(data.get('ip') or kind)
+        level, text = _myip_verdict(data)
+        blocks = [_Para(text, 'warn' if level == 'warn' else 'lead')]
+        blocks += _section_blocks(_myip_sections(data))
     elif cmd == 'mx' and 'records' in data:
         subject, blocks = str(data.get('domain', query)), _mx_blocks(data)
     elif cmd == 'domain-emails' and 'emails' in data:
@@ -7714,8 +8098,13 @@ def _report_doc(prefix: str, data: Any) -> _Report:
         summary = t('investigate.summary', tasks_done=stats.get('tasks_done', 0), tasks_failed=stats.get('tasks_failed', 0),
                     pivots_done=stats.get('pivots_done', 0), elapsed=data.get('elapsed', 0))
         blocks = _investigate_blocks(data)
+    elif cmd == 'phone':
+        valid = data.get('is_valid')
+        blocks = [_Para(t('phone.valid' if valid else 'phone.invalid'), 'lead' if valid else 'warn')] if valid is not None else []
+        blocks += _section_blocks(_phone_sections(data))
+        blocks += [_Para(text, 'warn' if level == 'error' else 'note') for level, text in _phone_notes(data)]
     else:
-        blocks = [_kv_block(_record_pairs(cmd, data))]
+        blocks = _section_blocks(_ip_sections(data)) if cmd == 'ip' else [_kv_block(_record_pairs(cmd, data))]
         if cmd == 'ip':
             raw = data.get('connection')
             conn: dict = raw if isinstance(raw, dict) else {}
@@ -7943,7 +8332,8 @@ def _pdf_esc(s: Any) -> str:
 
 
 # 内置的中文字体里没有这几个符号(会画成方框),换成字形相近的
-_PDF_SYMBOLS = str.maketrans({'✓': '√', '✗': '×', '⚠': '!', _PDF_LT: '<', _PDF_GT: '>', '\r': ' ', '\n': ' '})
+_PDF_DINGBATS = {'✓': '<font name="ZapfDingbats">✓</font>', '✗': '<font name="ZapfDingbats">✗</font>'}  # PDF 标准字体,不用内嵌
+_PDF_SYMBOLS = str.maketrans({'⚠': '!', _PDF_LT: '<', _PDF_GT: '>', '\r': ' ', '\n': ' '})
 
 
 def _pdf_para_text(raw: Any, bold: bool = False) -> str:
@@ -7952,7 +8342,10 @@ def _pdf_para_text(raw: Any, bold: bool = False) -> str:
     s = ('' if raw is None else str(raw)).translate(_PDF_SYMBOLS)
     s = s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
     font = 'Helvetica-Bold' if bold else 'Helvetica'
-    return _PDF_LATIN_RUN_RE.sub(lambda m: f'<font name="{font}">{m.group(0)}</font>', s)
+    s = _PDF_LATIN_RUN_RE.sub(lambda m: f'<font name="{font}">{m.group(0)}</font>', s)
+    for symbol, markup in _PDF_DINGBATS.items():
+        s = s.replace(symbol, markup)
+    return s
 
 
 def _pdf_para(raw: Any, style, bold: bool = False) -> Any:
@@ -8037,16 +8430,25 @@ def _pdf_bar(parts: list) -> Any:
     return table
 
 
-def _pdf_cell(cell: _Cell, text: str, style) -> Any:
+def _pdf_cell(cell: _Cell, text: str, style, bold: bool = False) -> Any:
     """表格单元格:状态用颜色区分,网址可以点。"""
     if not text:
         return ''
     color = _PDF_KIND_COLORS.get(cell.kind)
-    markup = _pdf_para_text(text, bold=bool(color))
+    markup = _pdf_para_text(text, bold=bold or bool(color))
+    if style.wordWrap and text.isascii():
+        style = style.clone('latin', wordWrap=None)     # 中文换行规则会在任意字符处断开,把域名和 IP 拦腰截断
     href = _safe_href(cell.href)
     if href and not re.search(r'[\s"<>]', href):
         return _rl_paragraph(f'<a href="{_html_escape(href)}" color="{_PDF_ACCENT}">{markup}</a>', style)
     return _rl_paragraph(f'<font color="{color}">{markup}</font>' if color else markup, style)
+
+
+def _pdf_full_width(para: Any) -> Any:
+    """放在第一列、但按整页宽度排版的段落。不用 reportlab 的合并单元格:每多一处合并,拆页都要重算一遍,3000 行要两三分钟。"""
+    wrap = para.wrap
+    para.wrap = lambda width, height: (width, wrap(_PDF_USABLE_WIDTH - 8, height)[1])
+    return para
 
 
 def _pdf_data_table(block: _TableBlock, style) -> list:
@@ -8059,16 +8461,26 @@ def _pdf_data_table(block: _TableBlock, style) -> list:
         legend = '　'.join(f'<font color="{_PDF_KIND_COLORS[key]}">■</font> {_pdf_esc(name)} <b>{counts[key]}</b>'
                           for key, name in used)
         out += [_rl_spacer(1, 4), _pdf_story(legend, style), _rl_spacer(1, 6)]
-    rows = [] if block.kv else [[_pdf_para(c, style, bold=True) for c in block.cols]]
+    main = [i for i in range(len(block.cols)) if i not in block.under]
+    total = sum(block.weights[i] for i in main)
+    widths = [_PDF_USABLE_WIDTH * block.weights[i] / total for i in main]
+    small = style.clone('small', fontSize=8, leading=11.5, wordWrap=None)
+    rows = [] if block.kv else [[_pdf_para(block.cols[i], style, bold=True) for i in main]]
     for row in block.rows:
-        rows += [[_pdf_cell(cell, text, style) for cell, text in zip(row, part)]
-                 for part in _pdf_split_long_row([cell.text for cell in row])]
-    total = sum(block.weights)
-    table = _rl_table(rows, colWidths=[_PDF_USABLE_WIDTH * w / total for w in block.weights], repeatRows=0 if block.kv else 1)
+        for part in _pdf_split_long_row([cell.text for cell in row]):
+            cells = [_pdf_cell(row[i], part[i], style, bold=bool(block.under) and i == 0) for i in main]
+            extra = '<br/>'.join(f'<font color="{_PDF_MUTED}">{_pdf_para_text(block.cols[i])}</font>  {_pdf_para_text(part[i])}'
+                                 for i in block.under if part[i])
+            if extra:
+                heights = [c.wrap(w - 8, 0)[1] if c else 0 for c, w in zip(cells, widths)]
+                cells[0] = [*([cells[0]] if cells[0] else []), _rl_spacer(1, max(heights) - heights[0] + 1),
+                            _pdf_full_width(_rl_paragraph(extra, small))]
+            rows.append(cells)
+    table = _rl_table(rows, colWidths=widths, repeatRows=0 if block.kv else 1)
     line = _rl_colors.HexColor(_PDF_LINE)
     table.setStyle(_rl_table_style([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LINEBELOW', (0, 0), (-1, -1), 0.5, line),
-        ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
         ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 8),
         *([] if block.kv else [('LINEBELOW', (0, 0), (-1, 0), 1, _rl_colors.HexColor(_PDF_INK))])]))
     return [*out, table, _rl_spacer(1, 10)]
@@ -8157,8 +8569,11 @@ def _to_pdf(prefix: str, data: Any, out_path: str) -> Optional[str]:
         running = f'{report.kind}: {report.subject}'[:80]
         edge = (_rl_a4[0] - _PDF_USABLE_WIDTH) / 2
 
-        def _draw_footer(canvas, doc):
+        def _draw_page(canvas, doc):
             canvas.saveState()
+            # 明确画上白底:不画的话页面是透明的,转成图片或在深色预览器里会变成黑底黑字
+            canvas.setFillColor(_rl_colors.white)
+            canvas.rect(0, 0, *_rl_a4, stroke=0, fill=1)
             canvas.setFillColor(_rl_colors.HexColor(_PDF_MUTED))
             canvas.setFont('Helvetica' if running.isascii() else font_name, 7.5)
             canvas.drawString(edge, 20, running)
@@ -8168,7 +8583,7 @@ def _to_pdf(prefix: str, data: Any, out_path: str) -> Optional[str]:
 
         doc = _rl_doc(out_path, pagesize=_rl_a4, leftMargin=_PDF_MARGIN, rightMargin=_PDF_MARGIN, topMargin=_PDF_MARGIN,
                       bottomMargin=_PDF_MARGIN + 6, title=f"{t('report.title')} — {report.subject}", author='SpyEyes')
-        doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
+        doc.build(story, onFirstPage=_draw_page, onLaterPages=_draw_page)
         return None
     except Exception as e:
         return t('err.pdf_failed', e=e)
@@ -8284,6 +8699,9 @@ tbody tr:hover { background: #f5f9f9; }
 tbody th { font-weight: 400; color: var(--muted); }
 td.code, td:first-child a[href^=http] { font-family: var(--mono); font-size: .9em; }
 td.code { line-height: 1.78; }
+td details > summary { width: fit-content; padding: 0 7px; color: var(--accent); background: var(--rail); border-radius: 5px;
+                       list-style: none; cursor: pointer; } td summary::-webkit-details-marker { display: none; }
+td summary:hover { text-decoration: underline; text-underline-offset: 3px; }
 td.ok { color: var(--ok); font-weight: 650; } td.redir { color: var(--redir); font-weight: 650; }
 td.warn { color: var(--warn); font-weight: 650; } td.err { color: var(--err); font-weight: 650; }
 th button { all: unset; cursor: pointer; } th button:focus-visible { outline: 2px solid var(--accent); }
@@ -8378,6 +8796,8 @@ _REPORT_JS = '''
     }
     if (status) status.textContent = !words.length ? '' : total ? body.dataset.matches.replace('{n}', total) : body.dataset.none;
   }
+
+  addEventListener('beforeprint', () => { for (const d of $$('details')) d.open = true; });
 
   if (find) {
     find.hidden = false;
@@ -8540,10 +8960,28 @@ def _safe_href(url: Any) -> str:
     return str(url) if re.match(r'(?:https?://|mailto:)\S', str(url or ''), re.I) else ''
 
 
+def _html_breaks(text: Any) -> str:
+    """转义,并让很长的域名 / 网址只在分隔符后面换行(不加的话会断在单词中间)。<wbr> 不影响复制和搜索。"""
+    return ' '.join(_html_escape(re.sub(r'(?<=[.\-/_@?&=])(?=\w)', '\0', word)).replace('\0', '<wbr>') if len(word) > 24
+                    else _html_escape(word) for word in str(text or '').split(' '))
+
+
 def _html_link(text: str, href: str) -> str:
     href = _safe_href(href)
-    return (f'<a href="{_html_escape(href)}" target="_blank" rel="noopener noreferrer">{_html_escape(text)}</a>'
-            if href and text else _html_escape(text))
+    return (f'<a href="{_html_escape(href)}" target="_blank" rel="noopener noreferrer">{_html_breaks(text)}</a>'
+            if href and text else _html_breaks(text))
+
+
+_HTML_IPS_SHOWN = 3
+
+
+def _html_ips(text: str) -> str:
+    """一格里的 IP:每个占一行;太多时先显示前几个,其余点开看(CDN 后面的域名动辄八个,会把表格撑得很长)。"""
+    ips = [_html_escape(ip) for ip in text.split(', ')]
+    if len(ips) <= _HTML_IPS_SHOWN + 1:
+        return ', '.join(ips)
+    return (', '.join(ips[:_HTML_IPS_SHOWN]) + f'<details><summary>+{len(ips) - _HTML_IPS_SHOWN}</summary>'
+            + ', '.join(ips[_HTML_IPS_SHOWN:]) + '</details>')
 
 
 def _html_block(block: Any) -> str:
@@ -8591,7 +9029,8 @@ def _html_block(block: Any) -> str:
     for i, row in enumerate(block.rows):
         group = f' data-f="{block.groups[i]}"' if block.groups else ''
         cells = ''.join('<td' + (f' class="{c.kind}"' if c.kind else '') + f' data-l="{_html_escape(col)}">'
-                        f'{_html_link(c.text, c.href)}</td>' for col, c in zip(block.cols, row))
+                        f'{_html_ips(c.text) if c.kind == "code" and not c.href else _html_link(c.text, c.href)}</td>'
+                        for col, c in zip(block.cols, row))
         out.append(f'<tr{group}>{cells}</tr>')
     return ''.join(out) + '</tbody></table>'
 
@@ -8945,6 +9384,8 @@ def _to_txt(prefix: str, data: Any) -> str:
 
     if cmd == 'mx' and isinstance(data, dict) and 'records' in data:
         lines += [f'{t("section.mx")} {data.get("domain", query)}', '']
+        if data.get('provider'):
+            lines += [f'  {t("field.mail_provider")}: {data["provider"]}', '']
         lines += [f'  {t("report.priority")} {r.get("preference", ""):>4}  →  {r.get("exchange", "")}' for r in data['records']]
         return '\n'.join(lines) + '\n'
 
@@ -9032,7 +9473,7 @@ def _to_csv(prefix: str, data: Any) -> str:
             t('report.username_scan'), t('report.category'),
             t('report.platform'), t('report.url'),
         ])
-        cat_lookup = {p.name: p.category for p in _get_platforms()}  # 循环外建一次(2963 项)
+        cat_lookup = {p.name: p.category for p in _get_platforms()}  # 循环外建一次
         for var, scan in data.items():
             if not isinstance(scan, dict) or '_error' in scan:
                 continue
@@ -9905,8 +10346,8 @@ def build_parser() -> argparse.ArgumentParser:
   spyeyes --lang en ip 8.8.8.8                    # Force English UI / 强制英文界面
   spyeyes myip --json                             # Public IP as JSON
   spyeyes phone +12025550100                      # Phone parse (offline)
-  spyeyes user torvalds                           # Username scan (2963 platforms, 150 workers)
-  spyeyes user torvalds --quick --recursive       # Skip long tail + recursive follow-up
+  spyeyes user torvalds                           # Username scan (2795 platforms, 150 workers)
+  spyeyes user torvalds --quick --recursive       # 700 best-known sites + recursive follow-up
   spyeyes permute "John Doe" --scan --quick       # Username variations + scan each
   spyeyes whois example.com example.org           # WHOIS (batch)
   spyeyes mx gmail.com                            # MX records
@@ -9929,7 +10370,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser('ip', parents=[common], help='IP lookup / IP 查询')
     sp.add_argument('target', help='IPv4 / IPv6 address')
 
-    sub.add_parser('myip', parents=[common], help='Show public IP / 本机出口 IP')
+    sp = sub.add_parser('myip', parents=[common], help='Show your public IP, and the real one behind a proxy / 本机 IP(开代理时同时显示真实 IP)')
+    sp.add_argument('--no-direct', action='store_true', dest='no_direct',
+                    help='Do not look up the real IP outside the proxy / 不绕过代理查询真实 IP')
 
     sp = sub.add_parser('phone', parents=[common], help='Parse phone number / 电话号码解析')
     sp.add_argument('number')
@@ -9944,7 +10387,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--all', action='store_true', dest='show_all',
                     help='Show all platforms incl. misses / 显示所有平台（含未命中）')
     sp.add_argument('--quick', action='store_true',
-                    help='Skip "other" long-tail (~1301 vs 2963 platforms, ~2x faster) / 跳过 other 长尾')
+                    help='Only the 700 best-known platforms (of 2795), ~3x faster / 只扫 700 个知名平台')
     sp.add_argument('--category', dest='category_filter',
                     help='Comma-separated categories: code,social,chinese,spanish,... / 用逗号分隔的类别')
     # v1.1.0
@@ -9964,7 +10407,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--workers', type=_positive_int, default=150,
                     help='Concurrent threads if --scan (default: 150)')
     sp.add_argument('--quick', action='store_true',
-                    help='If --scan: quick mode (skip "other" long-tail)')
+                    help='If --scan: only the 700 best-known platforms / 只扫 700 个知名平台')
 
     sp = sub.add_parser('whois', parents=[common], help='WHOIS lookup')
     sp.add_argument('domains', nargs='+', help='One or more domains for batch query')
@@ -10066,7 +10509,7 @@ def build_parser() -> argparse.ArgumentParser:
                     default=INVESTIGATE_MAX_PIVOT_EMAILS, dest='max_pivot_emails',
                     help=f'Cap on email→username pivot (default: {INVESTIGATE_MAX_PIVOT_EMAILS})')
     sp.add_argument('--no-quick', action='store_true', dest='no_quick',
-                    help='Disable quick mode (also scan "other" long-tail platforms)')
+                    help='Scan all platforms in the email pivot, not just the 700 best-known ones / 扫描全部平台')
     sp.add_argument('--no-probe', action='store_true', dest='no_probe',
                     help='Skip HTTP probe in subdomain stage (faster)')
 
@@ -10182,17 +10625,14 @@ def run_cli(args: argparse.Namespace) -> int:
         else:
             print_ip_info(args.target, data)
     elif cmd == 'myip':
-        ip = show_my_ip()
-        # 失败时显式 _error 让 run_cli 末尾返回 exit 1（之前 data={'ip': None}
-        # 让 '_error' not in data 为 True → exit 0 → shell 脚本误判成功）
-        data = {'ip': ip} if ip else {'ip': None, '_error': t('err.network')}
+        data = lookup_my_ip(direct=not getattr(args, 'no_direct', False))
         # 'myip' (无下划线) 而非 'my_ip' —— 避免报告生成器 partition('_') 误切成
         # cmd='my', query='ip' 输出 "MY 信息: ip"（v1.2.1 P0-4 修复）
         save_prefix = 'myip'
         if args.json:
             _emit_json(data)
         else:
-            print_my_ip(ip)
+            print_my_ip(data)
     elif cmd == 'phone':
         data = track_phone(args.number, default_region=args.region)
         save_prefix = f'phone_{args.number}'
@@ -10208,7 +10648,7 @@ def run_cli(args: argparse.Namespace) -> int:
             if getattr(args, 'quick', False):
                 sys.stderr.write(f"{Color.Ye}[warn] {t('warn.quick_ignored')}{Color.Reset}\n")
         elif getattr(args, 'quick', False):
-            cats = [c for c in CATEGORY_ORDER if c != 'other']
+            cats = [QUICK_CATEGORY]
         if getattr(args, 'recursive', False):
             depth = max(0, min(getattr(args, 'depth', 2), RECURSIVE_MAX_DEPTH))
             data = recursive_track_username(args.username, max_depth=depth,
@@ -10239,7 +10679,7 @@ def run_cli(args: argparse.Namespace) -> int:
             # 扫描每个变形（耗时！但用户明确请求）
             cats = None
             if getattr(args, 'quick', False):
-                cats = [c for c in CATEGORY_ORDER if c != 'other']
+                cats = [QUICK_CATEGORY]
             scan_results: dict = {}
             # --json 时标准输出只能有 JSON:之前这两行说明文字照打,`| jq` 直接报错
             if not args.json:

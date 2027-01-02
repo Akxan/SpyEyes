@@ -27,14 +27,13 @@ import spyeyes as gt  # noqa: E402
 # 公共替身与工具
 # ------------------------------------------------------------------
 CORE_QUERIES = (
-    'track_ip', 'show_my_ip', 'track_phone', 'track_username', 'recursive_track_username',
+    'track_ip', 'lookup_my_ip', 'track_phone', 'track_username', 'recursive_track_username',
     'whois_lookup', 'mx_lookup', 'email_validate', 'enumerate_subdomains',
     'enumerate_domain_emails', 'do_investigate', 'run_upgrade',
 )
 
 # 「快速」模式 = 全部类别去掉 other(写死,不从 CATEGORY_ORDER 推导,否则断言等于照抄实现)
-QUICK_CATEGORIES = ['code', 'social', 'forum', 'video', 'music', 'writing', 'art',
-                    'gaming', 'funding', 'chinese', 'spanish', 'adult']
+QUICK_CATEGORIES = ['popular']
 
 
 class Recorder:
@@ -161,7 +160,7 @@ def ip_data(**over):
 
 def phone_data(**over):
     data = {
-        'location': '北京市', 'region_code': 'CN', 'timezones': 'Asia/Shanghai',
+        'location': '北京市', 'country': 'China', 'region_code': 'CN', 'timezones': 'Asia/Shanghai',
         'carrier': '中国移动',
         'is_valid': False, 'is_possible': True,
         'international': '+86 138 0013 8000', 'mobile_dial': '138 0013 8000',
@@ -282,11 +281,16 @@ def investigate_data():
     }
 
 
-# 用户名扫描:自定义一份小平台表,覆盖三档置信度 + 各种未命中状态
+def my_ip_data(**over):
+    return {'ip': '203.0.113.7', 'proxied': False, 'via': '', 'ipv6': {}, 'ipv6_leak': False, 'real': {'ip': '203.0.113.7'},
+            'exit': {'ip': '203.0.113.7', 'country': 'Testland', 'city': 'Exampleville', 'isp': 'Example ISP', 'asn': 64500},
+            'interface': 'en0', 'lan_ip': '192.168.1.2', **over}
+
+# 用户名扫描:自定义一份小平台表,覆盖各种判定方式和未命中状态
 PLATFORMS = [
-    gt.Platform('StrictSite', 'https://strict.test/{}', 'code', (), (b'profile',)),      # must_contain → ★★★
-    gt.Platform('NfSite', 'https://nf.test/{}', 'code', (b'not found',)),                # not_found → ★★
-    gt.Platform('PlainSite', 'https://plain.test/{}', 'code'),                           # 仅 HTTP 200 → ★
+    gt.Platform('StrictSite', 'https://strict.test/{}', 'code', (), (b'profile',)),      
+    gt.Platform('NfSite', 'https://nf.test/{}', 'code', (b'not found',)),                
+    gt.Platform('PlainSite', 'https://plain.test/{}', 'code'),                           
     gt.Platform('MissCode', 'https://misscode.test/{}', 'code', (b'nope',), (b'profile',)),
     gt.Platform('WafSite', 'https://waf.test/{}', 'social'),
     gt.Platform('UnvSite', 'https://unv.test/{}', 'social'),
@@ -322,12 +326,12 @@ def col(text, width):
     return text.ljust(width)
 
 
-def hit_line(badge, name, url):
-    return f' [ + ] {badge} {col(name, 28)} {url}'
+def hit_line(name, url):
+    return f' [ + ] {col(name, 28)} {url}'
 
 
-def miss_line(badge, name, note):
-    return f' [ - ] {badge} {col(name, 28)} {note}'
+def miss_line(name, note):
+    return f' [ - ] {col(name, 28)} {note}'
 
 
 # ==================================================================
@@ -337,16 +341,14 @@ class TestPrintIpInfo:
     def test_all_fields_zh(self, capsys):
         gt.print_ip_info('8.8.8.8', ip_data())
         out = capsys.readouterr().out
-        assert ' ============= IP 地址信息 =============' in out.splitlines()
-        assert fields(out) == {
-            '目标 IP': '8.8.8.8', 'IP 类型': 'IPv4', '国家': '美国 (United States)', '国家代码': 'US',
-            '城市': 'Mountain View', '大洲': 'North America', '地区': 'California',
-            '纬度': '37.386', '经度': '-122.0838',
-            '谷歌地图': 'https://www.google.com/maps/@37.386,-122.0838,8z',
-            '是否欧盟': 'False', '邮编': '94039', '国际区号': '1', '首都': 'Washington D.C.',
-            '国旗': '🇺🇸', 'ASN': '15169', '组织': 'Google LLC', 'ISP': 'Google Fiber',
-            '域名': 'google.com', '时区 ID': 'America/Los_Angeles', '时区缩写': 'PDT', 'UTC 偏移': '-07:00',
-        }
+        assert out.splitlines() == [
+            '', ' ============= IP 地址信息 =============', '', ' 目标 IP      : 8.8.8.8 (IPv4)', '',
+            ' 位置', ' 国家         : 美国 (United States)', ' 地区         : California', ' 城市         : Mountain View',
+            ' 邮编         : 94039', ' 坐标         : 37.386, -122.0838',
+            ' 谷歌地图     : https://www.google.com/maps?q=37.386,-122.0838',
+            ' 时区         : America/Los_Angeles (PDT, UTC-07:00)', ' 是否欧盟     : 否', '',
+            ' 网络', ' 组织         : Google LLC', ' ISP          : Google Fiber', ' ASN          : AS15169',
+            ' 域名         : google.com']
 
     def test_all_fields_en(self, capsys):
         gt.set_lang('en')
@@ -354,15 +356,18 @@ class TestPrintIpInfo:
         out = capsys.readouterr().out
         assert ' ============= IP Address Info =============' in out.splitlines()
         assert fields(out) == {
-            'Target IP': '8.8.8.8', 'IP Type': 'IPv4', 'Country': 'United States', 'Country Code': 'US',
-            'City': 'Mountain View', 'Continent': 'North America', 'Region': 'California',
-            'Latitude': '37.386', 'Longitude': '-122.0838',
-            'Google Maps': 'https://www.google.com/maps/@37.386,-122.0838,8z',
-            'Is EU': 'False', 'Postal': '94039', 'Calling Code': '1', 'Capital': 'Washington D.C.',
-            'Flag': '🇺🇸', 'ASN': '15169', 'Organization': 'Google LLC', 'ISP': 'Google Fiber',
-            'Domain': 'google.com', 'Timezone ID': 'America/Los_Angeles', 'Timezone Abbr': 'PDT',
-            'UTC Offset': '-07:00',
-        }
+            'Target IP': '8.8.8.8 (IPv4)', 'Country': 'United States', 'Region': 'California', 'City': 'Mountain View',
+            'Postal code': '94039', 'Coordinates': '37.386, -122.0838',
+            'Google Maps': 'https://www.google.com/maps?q=37.386,-122.0838',
+            'Timezone': 'America/Los_Angeles (PDT, UTC-07:00)', 'In the EU': 'No',
+            'Organization': 'Google LLC', 'ISP': 'Google Fiber', 'ASN': 'AS15169', 'Domain': 'google.com'}
+
+    @pytest.mark.parametrize('kind, shown', [('hosting', '机房 / 托管服务商'), ('isp', '宽带运营商（家庭或手机用户）'), ('satellite', 'satellite')])
+    def test_network_use(self, capsys, kind, shown):
+        """机房还是家庭宽带,是判断代理 / VPN 的重要线索。"""
+        gt.print_ip_info('8.8.8.8', ip_data(connection={'org': 'X', 'isp': 'X', 'type': kind}))
+        got = fields(capsys.readouterr().out)
+        assert got['用途'] == shown and 'ISP' not in got      # 组织与 ISP 相同时不重复列
 
     @pytest.mark.parametrize('lang, expected', [('zh', '查询失败：Invalid IP address'),
                                                 ('en', 'Query failed: Invalid IP address')])
@@ -374,93 +379,81 @@ class TestPrintIpInfo:
         assert fields(out) == {}          # 出错时一个字段都不该打
         assert '999.1.1.1' not in out
 
-    def test_empty_response_prints_blank_values_and_no_map(self, capsys):
+    def test_empty_response_prints_only_the_address(self, capsys):
+        """回归:没查到的字段会列出一长串空白行。"""
         gt.print_ip_info('1.1.1.1', {})
-        parsed = fields(capsys.readouterr().out)
-        assert parsed['目标 IP'] == '1.1.1.1'
-        assert '谷歌地图' not in parsed
-        assert len(parsed) == 21
-        assert {v for k, v in parsed.items() if k != '目标 IP'} == {''}
+        assert fields(capsys.readouterr().out) == {'目标 IP': '1.1.1.1'}
 
     def test_none_sub_objects_do_not_crash(self, capsys):
         gt.print_ip_info('1.1.1.1', ip_data(flag=None, connection=None, timezone=None))
         parsed = fields(capsys.readouterr().out)
-        assert parsed['国旗'] == '' and parsed['ASN'] == '' and parsed['时区 ID'] == ''
-        assert parsed['城市'] == 'Mountain View'   # 其余字段照常
+        assert parsed['城市'] == 'Mountain View' and not {'ASN', '时区', '组织'} & set(parsed)
 
     @pytest.mark.parametrize('lat, lon', [(None, 1.0), (1.0, None), ('abc', 1.0), (1.0, 'n/a')])
     def test_unusable_coordinates_skip_map_link(self, capsys, lat, lon):
         gt.print_ip_info('1.1.1.1', ip_data(latitude=lat, longitude=lon))
         out = capsys.readouterr().out
         assert 'google.com/maps' not in out
-        assert fields(out)['是否欧盟'] == 'False'   # 地图行之后的字段没被跳过
+        assert fields(out)['是否欧盟'] == '否'   # 地图行之后的字段没被跳过
 
     def test_numeric_string_coordinates_still_get_a_map_link(self, capsys):
         gt.print_ip_info('1.1.1.1', ip_data(latitude='-33.5', longitude='151'))
-        assert fields(capsys.readouterr().out)['谷歌地图'] == 'https://www.google.com/maps/@-33.5,151.0,8z'
+        assert fields(capsys.readouterr().out)['谷歌地图'] == 'https://www.google.com/maps?q=-33.5,151.0'
 
     def test_country_without_chinese_name_falls_back_to_english(self, capsys):
         gt.print_ip_info('1.1.1.1', ip_data(country='Atlantis', country_code='ZZ'))
         assert fields(capsys.readouterr().out)['国家'] == 'Atlantis'
 
-    def test_missing_country_shows_unknown_in_english(self, capsys):
-        gt.set_lang('en')
-        data = ip_data()
-        del data['country']
-        gt.print_ip_info('1.1.1.1', data)
-        assert fields(capsys.readouterr().out)['Country'] == '(unknown)'
 
+class TestPrintFieldWrapping:
+    """回归:DNS 服务器这类长内容一行放不下,续行顶到最左边,和标签混在一起。"""
+    VALUE = 'dns1.p08.nsone.net, dns2.p08.nsone.net, ns-1283.awsdns-32.org'
 
-class TestPrintMyIp:
-    @pytest.mark.parametrize('lang, header, line', [
-        ('zh', ' ========== 本机 IP 信息 ==========', ' [ + ] 你的 IP 地址 : 203.0.113.7'),
-        ('en', ' ========== My IP Info ==========', ' [ + ] Your IP address : 203.0.113.7'),
-    ])
-    def test_shows_ip(self, capsys, lang, header, line):
-        gt.set_lang(lang)
-        gt.print_my_ip('203.0.113.7')
-        lines = capsys.readouterr().out.splitlines()
-        assert header in lines and line in lines
-        assert lines[-1] == ' =========================================='
+    def show(self, monkeypatch, capsys, tty, columns=40, value=VALUE):
+        monkeypatch.setattr(gt.sys.stdout, 'isatty', lambda: tty)
+        monkeypatch.setattr(gt.shutil, 'get_terminal_size', lambda *a: os.terminal_size((columns, 24)))
+        gt.print_field('服务器', value, width=8)
+        return capsys.readouterr().out.splitlines()
 
-    @pytest.mark.parametrize('lang, message, ok_label', [
-        ('zh', ' 查询失败，请检查网络', '你的 IP 地址'),
-        ('en', ' Query failed, please check network', 'Your IP address'),
-    ])
-    def test_none_reports_network_failure(self, capsys, lang, message, ok_label):
-        gt.set_lang(lang)
-        gt.print_my_ip(None)
-        out = capsys.readouterr().out
-        assert message in out.splitlines()
-        assert ok_label not in out and 'None' not in out
+    def test_continuation_lines_align_with_the_value(self, monkeypatch, capsys):
+        assert self.show(monkeypatch, capsys, True) == [
+            ' 服务器   : dns1.p08.nsone.net,', '            dns2.p08.nsone.net,', '            ns-1283.awsdns-32.org']
+
+    def test_piped_output_stays_on_one_line(self, monkeypatch, capsys):
+        assert self.show(monkeypatch, capsys, False) == [f' 服务器   : {self.VALUE}']
+
+    def test_long_url_is_not_broken(self, monkeypatch, capsys):
+        url = 'https://example.com/' + 'a' * 60
+        assert self.show(monkeypatch, capsys, True, value=url) == [f' 服务器   : {url}']
+
+    def test_very_narrow_terminal_is_left_alone(self, monkeypatch, capsys):
+        assert len(self.show(monkeypatch, capsys, True, columns=25)) == 1
 
 
 class TestPrintPhoneInfo:
     def test_all_fields_zh(self, capsys):
         gt.print_phone_info(phone_data())
         out = capsys.readouterr().out
-        assert ' ========== 电话号码信息 ==========' in out.splitlines()
-        assert fields(out) == {
-            '归属地': '北京市', '地区代码': 'CN', '时区': 'Asia/Shanghai', '运营商(号段所属)': '中国移动',
-            '是否有效号码': 'False', '是否可能号码': 'True',
-            '国际格式': '+86 138 0013 8000', '移动拨号格式': '138 0013 8000',
-            '原始号码': '13800138000', 'E.164 格式': '+8613800138000', '国家代码': '86', '号码类型': '手机',
-        }
-        assert '↳' not in out             # 没有备注 / 实时信息时不打子条
+        assert out.splitlines() == [
+            '', ' ========== 电话号码信息 ==========', '', ' 号码无效：位数说得通，但没有启用过这样的号段', '',
+            ' 号码', ' 国际格式     : +86 138 0013 8000', ' E.164        : +8613800138000', ' 国内拨打     : 138 0013 8000',
+            ' 号码类型     : 手机', '',
+            ' 归属', ' 国家         : 中国 (China)', ' 归属地       : 北京市', ' 运营商       : 中国移动', ' 时区         : Asia/Shanghai']
 
     def test_all_fields_en(self, capsys):
         gt.set_lang('en')
-        gt.print_phone_info(phone_data(location='Beijing', carrier='China Mobile', number_type='Mobile'))
+        gt.print_phone_info(phone_data(location='Beijing', carrier='China Mobile', number_type='Mobile', is_valid=True))
         out = capsys.readouterr().out
-        assert ' ========== Phone Number Info ==========' in out.splitlines()
+        assert ' This is a valid number' in out.splitlines()
         assert fields(out) == {
-            'Location': 'Beijing', 'Region Code': 'CN', 'Timezone': 'Asia/Shanghai',
-            'Carrier (block-allocated)': 'China Mobile',
-            'Valid Number': 'False', 'Possible Number': 'True',
-            'International Format': '+86 138 0013 8000', 'Mobile Dial Format': '138 0013 8000',
-            'Original Number': '13800138000', 'E.164 Format': '+8613800138000',
-            'Country Code': '86', 'Number Type': 'Mobile',
-        }
+            'International': '+86 138 0013 8000', 'E.164': '+8613800138000', 'Dial locally': '138 0013 8000', 'Type': 'Mobile',
+            'Country': 'China', 'Area': 'Beijing', 'Carrier': 'China Mobile', 'Timezone': 'Asia/Shanghai'}
+        columns = {line.index(' :') for line in out.splitlines() if ' :' in line}
+        assert len(columns) == 1          # 标签长短不一,冒号也要对齐
+
+    def test_foreign_number_has_no_duplicate_dial_line(self, capsys):
+        gt.print_phone_info(phone_data(international='+1 415-555-2671', mobile_dial='+1 415-555-2671'))
+        assert '国内拨打' not in capsys.readouterr().out
 
     def test_error_prints_message_without_fields(self, capsys):
         gt.print_phone_info({'_error': '无法解析号码'})
@@ -468,19 +461,18 @@ class TestPrintPhoneInfo:
         assert ' 无法解析号码' in out.splitlines()
         assert fields(out) == {}
 
-    def test_carrier_note_follows_the_carrier_line(self, capsys):
+    def test_carrier_note_is_shown(self, capsys):
         gt.print_phone_info(phone_data(carrier_note='携号转网后可能不准'))
-        lines = capsys.readouterr().out.splitlines()
-        carrier_at = next(i for i, line in enumerate(lines) if '运营商(号段所属)' in line)
-        assert lines[carrier_at + 1] == '     ↳ 携号转网后可能不准'
+        assert capsys.readouterr().out.splitlines()[-2:] == ['', ' 携号转网后可能不准']
 
     def test_realtime_carrier_gets_its_own_field(self, capsys):
-        gt.print_phone_info(phone_data(carrier_realtime='中国联通',
+        """已经查到当前运营商,就不必再提醒「按号段判断可能不准」。"""
+        gt.print_phone_info(phone_data(carrier_realtime='中国联通', carrier_note='不该出现的备注',
                                        carrier_realtime_error='不该出现的错误',
                                        carrier_realtime_hint='不该出现的提示'))
         out = capsys.readouterr().out
-        assert fields(out)['运营商(实时 HLR)'] == '中国联通'
-        assert fields(out)['运营商(号段所属)'] == '中国移动'
+        assert fields(out)['当前运营商'] == '中国联通'
+        assert fields(out)['运营商'] == '中国移动'
         assert '不该出现' not in out
 
     def test_realtime_error_wins_over_hint(self, capsys):
@@ -488,22 +480,20 @@ class TestPrintPhoneInfo:
                                        carrier_realtime_error='实时查询失败',
                                        carrier_realtime_hint='可配置 API key'))
         out = capsys.readouterr().out
-        assert '     ↳ 实时查询失败' in out.splitlines()
+        assert ' 实时查询失败' in out.splitlines()
         assert '可配置 API key' not in out
-        assert '运营商(实时 HLR)' not in out
+        assert '当前运营商' not in out
 
     def test_realtime_hint_shown_when_not_configured(self, capsys):
         gt.print_phone_info(phone_data(carrier_realtime=None, carrier_realtime_hint='可配置 API key'))
-        out = capsys.readouterr().out
-        assert '     ↳ 可配置 API key' in out.splitlines()
-        assert '运营商(实时 HLR)' not in out
+        assert ' 可配置 API key' in capsys.readouterr().out.splitlines()
 
 
 class TestPrintUsernameResults:
-    NOTE_ZH = (' [ 提示 ] 1 个被拦截(WAF / 限流)  ·  1 个无法确认(该站对任何用户名都显示存在)'
-               '  ·  1 个跳过(格式不符)  ·  1 个网络错误')
-    NOTE_EN = (' [ note ] 1 blocked (WAF / rate limit)  ·  1 unverifiable (site says "exists" for any name)'
-               '  ·  1 skipped (regex)  ·  1 network errors')
+    NOTE_ZH = (' [ 提示 ] 1 个没有回答(反爬拦截、限流或要求登录)  ·  1 个无法确认(该站对任何用户名都显示存在)'
+               '  ·  1 个跳过(格式不符)  ·  1 个连不上或出了故障')
+    NOTE_EN = (' [ note ] 1 gave no answer (bot wall, rate limit or login required)  ·  1 unverifiable (site says "exists" for any name)'
+               '  ·  1 skipped (regex)  ·  1 unreachable or down')
 
     def test_default_view_lists_only_hits_zh(self, capsys, platforms):
         gt.print_username_results(username_results())
@@ -512,12 +502,13 @@ class TestPrintUsernameResults:
         assert ' 共扫描 9 个平台，命中 3 个：' in lines
         assert self.NOTE_ZH in lines
         assert ' （仅显示命中；用 --all 查看未命中）' in lines
-        # 只有「代码与开发」有命中;类别内按可信度从高到低
+        assert ' 命中只说明该网站有这个用户名,不代表是同一个人,请点开主页核对。' in lines
+        # 只有「代码与开发」有命中;类别内保持平台库的顺序(名气大的在前)
         assert [line for line in lines if '┌─' in line] == [' ┌─ 代码与开发 (3/4) ─']
         assert [line for line in lines if line.startswith((' [ + ]', ' [ - ]'))] == [
-            hit_line('★★★', 'StrictSite', 'https://strict.test/alice'),
-            hit_line('★★ ', 'NfSite', 'https://nf.test/alice'),
-            hit_line('★  ', 'PlainSite', 'https://plain.test/alice'),
+            hit_line('StrictSite', 'https://strict.test/alice'),
+            hit_line('NfSite', 'https://nf.test/alice'),
+            hit_line('PlainSite', 'https://plain.test/alice'),
         ]
 
     def test_default_view_en(self, capsys, platforms):
@@ -536,14 +527,14 @@ class TestPrintUsernameResults:
         assert '--all' not in out                      # 已经是 --all 了,不再提示
         assert [line for line in out.splitlines() if '┌─' in line] == [
             ' ┌─ 代码与开发 (3/4) ─', ' ┌─ 社交网络 (0/4) ─', ' ┌─ 论坛社区 (0/1) ─']
-        # 命中在前(可信度降序),未命中在后
+        # 命中在前,未命中在后,各自保持平台库的顺序
         assert block(out, '代码与开发')[1:] == [
-            hit_line('★★★', 'StrictSite', 'https://strict.test/alice'),
-            hit_line('★★ ', 'NfSite', 'https://nf.test/alice'),
-            hit_line('★  ', 'PlainSite', 'https://plain.test/alice'),
-            miss_line('★★★', 'MissCode', '未找到'),
+            hit_line('StrictSite', 'https://strict.test/alice'),
+            hit_line('NfSite', 'https://nf.test/alice'),
+            hit_line('PlainSite', 'https://plain.test/alice'),
+            miss_line('MissCode', '未找到'),
         ]
-        assert block(out, '论坛社区')[1:] == [miss_line('★  ', 'MissSite', '未找到')]
+        assert block(out, '论坛社区')[1:] == [miss_line('MissSite', '未找到')]
 
     @pytest.mark.parametrize('lang, tags', [
         ('zh', {'WafSite': '[ 被拦截 ]', 'UnvSite': '[ 无法确认 ]', 'SkipSite': '[ 已跳过 ]'}),
@@ -554,17 +545,17 @@ class TestPrintUsernameResults:
         gt.print_username_results(username_results(), show_all=True)
         out = capsys.readouterr().out
         for name, tag in tags.items():
-            assert line_with(out, name) == miss_line('★  ', name, tag)
+            assert line_with(out, name) == miss_line(name, tag)
 
     def test_show_all_does_not_report_network_errors_as_not_found(self, capsys, platforms):
         gt.print_username_results(username_results(), show_all=True)
         assert '未找到' not in line_with(capsys.readouterr().out, 'NetSite')
 
     @pytest.mark.parametrize('status, note', [
-        (gt.STATUS_WAF, '2 个被拦截(WAF / 限流)'),
+        (gt.STATUS_WAF, '2 个没有回答(反爬拦截、限流或要求登录)'),
         (gt.STATUS_UNVERIFIABLE, '2 个无法确认(该站对任何用户名都显示存在)'),
         (gt.STATUS_INVALID_USERNAME, '2 个跳过(格式不符)'),
-        (gt.STATUS_NETWORK_ERROR, '2 个网络错误'),
+        (gt.STATUS_NETWORK_ERROR, '2 个连不上或出了故障'),
     ])
     def test_summary_note_counts_each_status(self, capsys, platforms, status, note):
         results = {'WafSite': None, 'UnvSite': None, 'MissSite': None,
@@ -584,7 +575,7 @@ class TestPrintUsernameResults:
         gt.print_username_results({'WafSite': None, 'StrictSite': None}, show_all=True)
         out = capsys.readouterr().out
         assert '提示' not in out
-        assert line_with(out, 'WafSite') == miss_line('★  ', 'WafSite', '未找到')
+        assert line_with(out, 'WafSite') == miss_line('WafSite', '未找到')
         assert block(out, '代码与开发')[0] == ' ┌─ 代码与开发 (0/1) ─'
 
     def test_no_hits_prints_summary_but_no_category(self, capsys, platforms):
@@ -735,8 +726,8 @@ class TestPrintEmail:
         gt.print_email(email_data())
         out = capsys.readouterr().out
         assert ' ========== 邮箱有效性 ==========' in out.splitlines()
-        assert fields(out) == {'邮箱': 'a@example.com', '格式合法': 'True',
-                               '域名': 'example.com', 'MX 有效': 'True'}
+        assert fields(out) == {'邮箱': 'a@example.com', '格式合法': '是',
+                               '域名': 'example.com', 'MX 有效': '是'}
         assert '   → 优先级   10  mx1.example.com' in out.splitlines()
 
     def test_valid_with_mx_en(self, capsys):
@@ -744,21 +735,21 @@ class TestPrintEmail:
         gt.print_email(email_data())
         out = capsys.readouterr().out
         assert ' ========== Email Validity ==========' in out.splitlines()
-        assert fields(out) == {'Email': 'a@example.com', 'Format valid': 'True',
-                               'Domain': 'example.com', 'MX valid': 'True'}
+        assert fields(out) == {'Email': 'a@example.com', 'Format valid': 'Yes',
+                               'Domain': 'example.com', 'MX valid': 'Yes'}
         assert '   → Priority   10  mx1.example.com' in out.splitlines()
 
     def test_bad_syntax_stops_after_the_error(self, capsys):
         gt.print_email({'email': 'not-an-email', 'syntax_valid': False, '_error': '邮箱格式不合法'})
         out = capsys.readouterr().out
-        assert fields(out) == {'邮箱': 'not-an-email', '格式合法': 'False'}
+        assert fields(out) == {'邮箱': 'not-an-email', '格式合法': '否'}
         assert ' 邮箱格式不合法' in out.splitlines()
 
     def test_mx_failure_shows_friendly_message_not_the_enum(self, capsys):
         gt.print_email(email_data(mx_valid=False, mx_records=None, mx_error='nxdomain',
                                   mx_error_msg='域名不存在'))
         out = capsys.readouterr().out
-        assert fields(out)['MX 有效'] == 'False'
+        assert fields(out)['MX 有效'] == '否'
         assert ' 域名不存在' in out.splitlines()
         assert 'nxdomain' not in out and '→' not in out
 
@@ -934,7 +925,7 @@ class TestPrintSubdomains:
         assert ' 子域名枚举：example.com' in lines
         # 「来自 N 个数据源」只数有产出的源(crtsh、hackertarget)
         assert ' 共发现 4 个 · 活跃 3 个 · 来自 2 个数据源' in lines
-        assert ' 数据源：✓ crtsh: 3  ✓ hackertarget: 2  ○ otx: 0  ✗ wayback (错误)' in lines
+        assert ' 数据源：✓ crtsh: 3 · ✓ hackertarget: 2 · ○ otx: 0 · ✗ wayback (错误)' in lines
         assert '通配符' not in out
         assert block(out, '活跃子域') == [
             ' ┌─ 活跃子域 (3) ─',
@@ -952,7 +943,7 @@ class TestPrintSubdomains:
         assert ' ========== Subdomain Enumeration ==========' in lines
         assert ' Subdomain enumeration: example.com' in lines
         assert ' 4 discovered · 3 alive · 2 sources' in lines
-        assert ' Sources: ✓ crtsh: 3  ✓ hackertarget: 2  ○ otx: 0  ✗ wayback (error)' in lines
+        assert ' Sources: ✓ crtsh: 3 · ✓ hackertarget: 2 · ○ otx: 0 · ✗ wayback (error)' in lines
         assert ' ┌─ Alive subdomains (3) ─' in lines
         assert ' ┌─ Dead / unresolved subdomains (1) ─' in lines
 
@@ -1643,25 +1634,27 @@ class TestHandleChoiceSimpleQueries:
         assert ' 查询失败：非法 IP' in capsys.readouterr().out.splitlines()
 
     def test_2_my_ip(self, feed, fake, capsys):
-        mine = fake('show_my_ip', '203.0.113.7')
+        mine = fake('lookup_my_ip', my_ip_data())
         feed('2')
         gt.handle_choice(2)
         assert mine.calls == [((), {})]
-        assert ' [ + ] 你的 IP 地址 : 203.0.113.7' in capsys.readouterr().out.splitlines()
+        out = capsys.readouterr().out
+        assert ' 没有使用代理或 VPN,网站看到的就是你的真实 IP。' in out.splitlines()
+        assert fields(out)['IP'] == '203.0.113.7'
 
     def test_2_my_ip_failure(self, feed, fake, capsys, tmp_path):
-        fake('show_my_ip', None)
+        fake('lookup_my_ip', {'ip': None, '_error': '网络错误'})
         out_dir = str(tmp_path / 'out') + '/'
         gt.handle_choice(2, save_dir=out_dir)
         assert ' 查询失败，请检查网络' in capsys.readouterr().out.splitlines()
-        assert saved_json(out_dir)[1] == {'ip': None}
+        assert saved_json(out_dir)[1] == {'ip': None, '_error': '网络错误'}
 
     def test_3_phone(self, feed, fake, capsys):
         track = fake('track_phone', phone_data())
         feed('+8613800138000', '2')
         gt.handle_choice(3)
         assert track.calls == [(('+8613800138000',), {})]
-        assert fields(capsys.readouterr().out)['E.164 格式'] == '+8613800138000'
+        assert fields(capsys.readouterr().out)['E.164'] == '+8613800138000'
 
     def test_5_whois(self, feed, fake, capsys):
         lookup = fake('whois_lookup', whois_data())
@@ -1682,7 +1675,7 @@ class TestHandleChoiceSimpleQueries:
         feed('a@example.com', '2')
         gt.handle_choice(7)
         assert validate.calls == [(('a@example.com',), {})]
-        assert fields(capsys.readouterr().out)['MX 有效'] == 'True'
+        assert fields(capsys.readouterr().out)['MX 有效'] == '是'
 
     @pytest.mark.parametrize('choice, core, result, answer, filename, saved', [
         (1, 'track_ip', {'country': 'US'}, '8.8.8.8', r'ip_8\.8\.8\.8_', {'country': 'US'}),
@@ -2069,7 +2062,7 @@ class TestRunCliHumanOutput:
         assert gt.run_cli(cli('ip', '8.8.8.8')) == 0
         assert track.calls == [(('8.8.8.8',), {})]
         out = capsys.readouterr().out
-        assert fields(out)['目标 IP'] == '8.8.8.8' and fields(out)['国家'] == '美国 (United States)'
+        assert fields(out)['目标 IP'] == '8.8.8.8 (IPv4)' and fields(out)['国家'] == '美国 (United States)'
         assert '"country"' not in out          # 不是 JSON
         assert self.last_history() == {'cmd': 'ip', 'query': '8.8.8.8', 'target': '8.8.8.8', 'ok': True}
 
@@ -2081,12 +2074,18 @@ class TestRunCliHumanOutput:
 
     def test_myip(self, fake, capsys):
         gt.set_lang('en')
-        fake('show_my_ip', '203.0.113.7')
+        mine = fake('lookup_my_ip', my_ip_data())
         assert gt.run_cli(cli('myip')) == 0
-        assert ' [ + ] Your IP address : 203.0.113.7' in capsys.readouterr().out.splitlines()
+        assert mine.calls == [((), {'direct': True})]
+        assert ' No proxy or VPN in use. Websites see your real IP.' in capsys.readouterr().out.splitlines()
+
+    def test_myip_no_direct_skips_the_lookup_around_the_proxy(self, fake):
+        mine = fake('lookup_my_ip', my_ip_data())
+        assert gt.run_cli(cli('myip', '--no-direct')) == 0
+        assert mine.calls == [((), {'direct': False})]
 
     def test_myip_failure_exits_1(self, fake, capsys):
-        fake('show_my_ip', None)
+        fake('lookup_my_ip', {'ip': None, '_error': '网络错误'})
         assert gt.run_cli(cli('myip')) == 1
         assert ' 查询失败，请检查网络' in capsys.readouterr().out.splitlines()
 
@@ -2121,8 +2120,8 @@ class TestRunCliHumanOutput:
         fake('track_username', username_results())
         assert gt.run_cli(cli('user', 'alice', '--all')) == 0
         out = capsys.readouterr().out
-        assert line_with(out, 'MissSite') == miss_line('★  ', 'MissSite', '未找到')
-        assert line_with(out, 'WafSite') == miss_line('★  ', 'WafSite', '[ 被拦截 ]')
+        assert line_with(out, 'MissSite') == miss_line('MissSite', '未找到')
+        assert line_with(out, 'WafSite') == miss_line('WafSite', '[ 被拦截 ]')
 
     def test_user_quick_skips_other(self, fake, platforms):
         scan = fake('track_username', username_results())
@@ -2194,7 +2193,7 @@ class TestRunCliHumanOutput:
         assert ' 从 "John Doe" 生成 2 个变形：' in lines
         first, second = lines.index(' ━━━ johndoe ━━━'), lines.index(' ━━━ doejohn ━━━')
         assert ' 共扫描 2 个平台，命中 0 个：' in lines[first:second]
-        assert hit_line('★★★', 'StrictSite', 'https://strict.test/doejohn') in lines[second:]
+        assert hit_line('StrictSite', 'https://strict.test/doejohn') in lines[second:]
         assert self.last_history() == {'cmd': 'permute', 'query': 'John Doe', 'name': 'John Doe',
                                        'variations': 2, 'found': 1}
 

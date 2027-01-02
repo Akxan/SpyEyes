@@ -265,14 +265,24 @@ class TestEveryFormatTellsTheWholeStory:
 class TestRecordReports:
     def test_fields_have_translated_labels_and_noise_is_dropped(self, tmp_path):
         for text in every_text_format(tmp_path, 'ip_192.0.2.1', ip_data()).values():
-            for gone in ('country_code', 'about_us', 'borders', 'is_dst', 'flag', 'success'):
-                assert gone not in text
-            assert gt.t('field.timezone_id') in text and 'Europe/Berlin' in text
+            for gone in ('country_code', 'about_us', 'borders', 'is_dst', 'flag', 'success', 'calling_code', 'capital'):
+                assert gone not in re.sub(r'marker-id="[^"]*"', '', text)   # XMind 的图标名里也有 flag
+            assert gt.t('ip.section_place') in text and gt.t('ip.section_network') in text and 'Europe/Berlin' in text
 
     def test_unknown_fields_are_kept_as_they_are(self):
-        rows = gt._record_pairs('ip', ip_data())
-        assert ('future_field', 'kept') in rows
-        assert [label for label, _ in rows][0] == gt.t('field.target_ip')
+        """接口以后加了新字段,报告里要能看到,不能悄悄丢掉。"""
+        assert gt._ip_sections(ip_data())[-1] == (gt.t('report.other'), [('future_field', 'kept')])
+        assert gt._phone_sections({'e164': '+1', 'new': 1})[-1] == (gt.t('report.other'), [('new', '1')])
+
+    def test_map_is_a_link(self):
+        page = Page(gt._to_html('ip_192.0.2.1', {'latitude': 1.5, 'longitude': -2}))
+        assert 'https://www.google.com/maps?q=1.5,-2.0' in [a['href'] for a, _ in page.all('a') if a.get('href')]
+
+    def test_phone_report_states_whether_the_number_is_valid(self, tmp_path):
+        for valid, key in ((True, 'phone.valid'), (False, 'phone.invalid')):
+            data = {'is_valid': valid, 'e164': '+1', 'carrier_note': 'NOTE'}
+            for text in every_text_format(tmp_path, 'phone_+1', data).values():
+                assert gt.t(key) in text and 'NOTE' in text
 
     def test_booleans_read_as_words(self):
         gt.set_lang('en')
@@ -526,7 +536,8 @@ class TestPdf:
         assert seen == gt._report_doc('subdomain_example.com', subdomain_data()).blocks
 
     def test_symbols_missing_from_the_font_are_replaced(self):
-        assert gt._pdf_para_text('✓✗⚠') == '√<font name="Helvetica">×!</font>'
+        assert gt._pdf_para_text('✓✗⚠') == (
+            '<font name="ZapfDingbats">✓</font><font name="ZapfDingbats">✗</font><font name="Helvetica">!</font>')
 
     def test_hostile_text_everywhere(self, tmp_path):
         evil = '<b>x</i> & "q" </para> ' * 60

@@ -12,6 +12,8 @@
 import json
 import os
 import sys
+import time
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -162,7 +164,7 @@ class TestSourceFailureReasons:
                            'skipped': {'subfinder': 'not_installed'}}}
         gt.set_lang('zh')
         assert gt._format_source_breakdown(data) == (
-            '✗ certspotter (被限流或配额用完)  ✓ crtsh: 3  ○ otx: 0  – subfinder (未安装)  ✗ wayback (HTTP 503)')
+            '✗ certspotter (被限流或配额用完) · ✓ crtsh: 3 · ○ otx: 0 · – subfinder (未安装) · ✗ wayback (HTTP 503)')
 
     def test_domain_emails_lists_failed_sources(self, monkeypatch, capsys):
         for name in gt.DOMAIN_EMAIL_SOURCES:
@@ -322,7 +324,7 @@ class TestCrawlOrder:
         monkeypatch.setattr(gt, '_fetch_sitemap_urls', lambda *a, **k: set(sitemap))
         monkeypatch.setattr(gt.time, 'sleep', lambda s: None)
         monkeypatch.setattr(gt, 'safe_get', fake)
-        gt._crawl_domain_for_emails('example.com', show_progress=False, **kw)
+        gt._crawl_domain_for_emails('example.com', show_progress=False, workers=1, **kw)
         return [u.replace('https://example.com', '') for u in fetched]
 
     def test_contact_pages_come_before_a_big_sitemap(self, monkeypatch):
@@ -336,6 +338,40 @@ class TestCrawlOrder:
         body = b'<a href="/zzz">z</a><a href="/our-team">t</a><a href="/support/a/b/c">deep</a>'
         got = self.crawl(monkeypatch, [], body, max_pages=3, max_depth=1)
         assert got == ['/', '/our-team', '/contact']
+
+    def test_slow_site_does_not_serialise_the_crawl(self, monkeypatch):
+        """回归:一页一页等响应,200 页的预算在响应慢的网站上要爬好几分钟。"""
+        monkeypatch.setattr(gt, 'DOMAIN_EMAIL_RATE_LIMIT_MS', 0)
+        lock, now, peak = threading.Lock(), [0], [0]
+
+        def fake(url, **k):
+            with lock:
+                now[0] += 1
+                peak[0] = max(peak[0], now[0])
+            time.sleep(0.03)
+            with lock:
+                now[0] -= 1
+            path = url.replace('https://example.com', '')
+            chunks = iter([f'<a href="{path}/n">n</a> u{len(path)}@example.com'.encode(), b''])
+            return SimpleNamespace(status_code=200, headers={'Content-Type': 'text/html'}, close=lambda: None,
+                                   raw=SimpleNamespace(read=lambda *a, **k: next(chunks)))
+        monkeypatch.setattr(gt, '_fetch_robots_txt', lambda scheme, host: (set(), ['/x']))
+        monkeypatch.setattr(gt, '_fetch_sitemap_urls', lambda *a, **k: set())
+        monkeypatch.setattr(gt, 'safe_get', fake)
+        runs = [gt._crawl_domain_for_emails('example.com', show_progress=False, max_pages=23, workers=4) for _ in range(3)]
+        assert peak[0] == 4                                   # 同时在路上的请求数:用满,但不超过 workers
+        assert [r['pages_crawled'] for r in runs] == [23] * 3     # 预算一页不多一页不少
+        assert runs[0]['page_map'] == runs[1]['page_map'] == runs[2]['page_map']      # 谁先响应不影响结果
+
+    def test_requests_are_still_spaced_out(self, monkeypatch):
+        monkeypatch.setattr(gt, 'DOMAIN_EMAIL_RATE_LIMIT_MS', 20)
+        starts = []
+        monkeypatch.setattr(gt, '_fetch_robots_txt', lambda scheme, host: (set(), ['/x']))
+        monkeypatch.setattr(gt, '_fetch_sitemap_urls', lambda *a, **k: set())
+        monkeypatch.setattr(gt, 'safe_get', lambda url, **k: starts.append(time.monotonic()))
+        gt._crawl_domain_for_emails('example.com', show_progress=False, workers=5)
+        assert len(starts) == len(gt.DOMAIN_EMAIL_PRIORITY_PATHS)
+        assert starts[-1] - starts[0] >= 0.018 * (len(starts) - 1)
 
 
 # ====================================================================

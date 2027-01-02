@@ -185,48 +185,130 @@ class TestParseWmn:
         assert bp.parse_wmn(raw) == []
 
 
-class TestMergeDedup:
-    def test_higher_pattern_count_wins(self):
-        m = [{'name': 'GitHub', 'not_found': ['x', 'y'], 'must_contain': []}]
-        s = [{'name': 'GitHub', 'not_found': [], 'must_contain': []}]
-        merged = bp.merge_dedup(('maigret', m), ('sherlock', s))
-        assert len(merged) == 1
-        assert len(merged[0]['not_found']) == 2
+def _item(name, url, **kw):
+    return {'name': name, 'url': url, 'not_found': [], 'must_contain': [], **kw}
 
-    def test_priority_breaks_tie_sherlock_first(self):
-        """同评分时 maigret 胜出（pri=3 > sherlock pri=1），sherlock 先到也一样。"""
-        m = [{'name': 'GitHub', 'not_found': ['m'], 'must_contain': []}]
-        s = [{'name': 'GitHub', 'not_found': ['s'], 'must_contain': []}]
-        merged = bp.merge_dedup(('sherlock', s), ('maigret', m))
-        assert merged[0]['not_found'] == ['m']
 
-    def test_priority_breaks_tie_maigret_first(self):
-        """反向顺序：maigret 先到，sherlock 后到也应保留 maigret。
-        语义验证：'顺序无关' 说法必须真无关。"""
-        m = [{'name': 'GitHub', 'not_found': ['m'], 'must_contain': []}]
-        s = [{'name': 'GitHub', 'not_found': ['s'], 'must_contain': []}]
-        merged = bp.merge_dedup(('maigret', m), ('sherlock', s))
-        assert merged[0]['not_found'] == ['m'], \
-            "maigret 先到时也应保留 maigret（pri 3 > sherlock pri 1）"
+class TestGroupSites:
+    def _names(self, *sources, previous=(), curated=()):
+        return [(g['name'], len(g['variants'])) for g in bp.group_sites(list(sources), list(previous), list(curated))]
 
-    def test_priority_whatsmyname_beats_sherlock(self):
-        """whatsmyname (pri=2) 同分时应胜过 sherlock (pri=1)。"""
-        s = [{'name': 'X', 'not_found': ['s'], 'must_contain': []}]
-        w = [{'name': 'X', 'not_found': ['w'], 'must_contain': []}]
-        merged = bp.merge_dedup(('sherlock', s), ('whatsmyname', w))
-        assert merged[0]['not_found'] == ['w']
+    def test_one_site_from_three_upstreams_becomes_one_entry(self):
+        """回归:同一个网站在三个上游里名字不同,结果里同一个账号出现两三次。"""
+        assert self._names(
+            ('maigret', [_item('Scratch', 'https://scratch.test/users/{}', _rank=5)]),
+            ('sherlock', [_item('scratch.mit', 'https://www.scratch.test/u/{}')]),
+            ('whatsmyname', [_item('Scratch (User)', 'https://scratch.test/users/{}/')])) == [('Scratch', 3)]
 
-    def test_empty_name_skipped(self):
-        m = [{'name': '', 'not_found': []}, {'name': 'X', 'not_found': []}]
-        merged = bp.merge_dedup(('maigret', m))
-        assert len(merged) == 1
-        assert merged[0]['name'] == 'X'
+    def test_api_addresses_become_probes_behind_a_human_page(self):
+        """结果里的链接要点得开:上游把接口地址当主页写的,借用别家的主页地址。"""
+        site, = bp.group_sites([
+            ('maigret', [_item('S', 'https://api.s.test/v1/{}', _rank=1)]),
+            ('sherlock', [_item('S', 'https://s.test/b/{}')]),
+            ('whatsmyname', [_item('S', 'https://s.test/a/{}')])], [], [])
+        assert [(v['url'], v.get('probe')) for v in site['variants']] == [
+            ('https://s.test/b/{}', 'https://api.s.test/v1/{}'), ('https://s.test/a/{}', None), ('https://s.test/b/{}', None)]
 
-    def test_case_insensitive_dedup(self):
-        m = [{'name': 'GitHub', 'not_found': []}]
-        s = [{'name': 'github', 'not_found': []}]
-        merged = bp.merge_dedup(('maigret', m), ('sherlock', s))
-        assert len(merged) == 1
+    @pytest.mark.parametrize('url', [
+        'https://api.s.test/u/{}', 'https://s.test/api/v2/user?name={}', 'https://mapi.s.test/{}', 'https://s.test/user/{}.json',
+        'https://gw-napi.s.test/p/{}', 'https://s.test/graphql?x={}'])
+    def test_sites_known_only_by_an_api_address_are_dropped(self, url):
+        assert self._names(('sherlock', [_item('S', url)])) == []
+
+    @pytest.mark.parametrize('url', ['https://capitalcity.test/inf.pl?{}', 'https://yapishu.test/{}', 'https://s.test/rapid/{}'])
+    def test_words_containing_api_are_not_api_addresses(self, url):
+        assert self._names(('sherlock', [_item('S', url)])) == [('S', 1)]
+
+    def test_known_home_page_replaces_an_api_address(self):
+        site, = bp.group_sites([('sherlock', [_item('Minecraft', 'https://api.mojang.com/users/profiles/minecraft/{}')])], [], [])
+        assert (site['variants'][0]['url'], site['variants'][0]['probe']) == (
+            'https://namemc.com/profile/{}', 'https://api.mojang.com/users/profiles/minecraft/{}')
+
+    def test_existing_name_and_category_are_kept(self):
+        """名字是 JSON 结果的 key,重建时不能无故改名。"""
+        site, = bp.group_sites([('maigret', [_item('New Name', 'https://s.test/{}', _rank=1)]),
+                                ('sherlock', [_item('Old Name', 'https://s.test/{}')])],
+                               [{'name': 'Old Name', 'url': 'https://www.s.test/{}', 'category': 'music'}], [])
+        assert (site['name'], site['category']) == ('Old Name', 'music')
+
+    def test_name_no_upstream_uses_any_more_is_replaced(self):
+        """回归:旧数据把 gab.com 叫成了 Plurk。优先选不是域名的名字。"""
+        site, = bp.group_sites([('maigret', [_item('gab.com', 'https://gab.com/{}', _rank=1)]),
+                                ('sherlock', [_item('Gab', 'https://gab.com/{}')])],
+                               [{'name': 'Plurk', 'url': 'https://gab.com/{}', 'category': 'social'}], [])
+        assert site['name'] == 'Gab'
+
+    @pytest.mark.parametrize('url, curated', [
+        ('https://gist.github.com/{}', 'https://github.com/{}'),
+        ('https://api.github.com/users/{}/gists', 'https://github.com/{}'),
+        ('https://www.threads.com/@{}', 'https://www.threads.net/@{}'),
+        ('https://twitchtracker.com/{}', 'https://www.twitch.tv/{}')])
+    def test_same_account_under_another_address_is_skipped(self, url, curated):
+        assert self._names(('sherlock', [_item('X', url)]), curated=[curated]) == []
+
+    def test_invision_forums_use_the_exact_name_check(self):
+        """找人搜索是前缀匹配:搜 alex 会把 alexander 也算上。换成检查名字是否被占用的接口。"""
+        base = 'https://f.test/index.php?app=core&module='
+        site, = bp.group_sites([('maigret', [_item(
+            'F', base + 'search&controller=search&type=core_members&q={}', _rank=1,
+            probe=base + 'system&controller=ajax&do=findMember&input={}', must_contain=['"id"'])])], [], [])
+        v = site['variants'][0]
+        assert v['probe'] == base + 'system&controller=ajax&do=usernameExists&input={}'
+        assert (v['not_found'], v['must_contain']) == (['"result":"ok"'], [])
+
+    def test_curated_sites_are_skipped(self):
+        assert self._names(('sherlock', [_item('GH', 'https://www.github.com/{}')]), curated=['https://github.com/{}']) == []
+
+    def test_unranked_maigret_sites_need_a_previous_entry(self):
+        forum = _item('SmallForum', 'https://forum.test/{}', _rank=None)
+        assert self._names(('maigret', [forum])) == []
+        assert self._names(('maigret', [forum]), previous=[{'name': 'SmallForum', 'url': 'https://forum.test/{}'}]) == [('SmallForum', 1)]
+
+    def test_popular_sites_come_first(self):
+        assert self._names(('maigret', [_item('B', 'https://b.test/{}', _rank=900), _item('A', 'https://a.test/{}', _rank=3)]),
+                           ('sherlock', [_item('C', 'https://c.test/{}')])) == [('A', 1), ('B', 1), ('C', 1)]
+
+    @pytest.mark.parametrize('url', [
+        'https://steam.test/groups/{}', 'https://npm.test/package/{}', 'https://web.archive.org/web/x/{}',
+        'https://so.test/users/filter?search={}', 'https://s.test/find?q={}', 'https://s.test/channelsearch/{}'])
+    def test_things_that_are_not_accounts_are_dropped(self, url):
+        assert self._names(('sherlock', [_item('X', url)])) == []
+
+    def test_same_name_on_different_sites_gets_the_host(self):
+        assert self._names(('sherlock', [_item('Forum', 'https://a.test/{}'), _item('Forum', 'https://b.test/{}')])) == [
+            ('Forum', 1), ('Forum (b.test)', 1)]
+
+    def test_discourse_json_links_to_the_page(self):
+        site, = bp.group_sites([('sherlock', [_item('D', 'https://d.test/u/{}/summary.json')])], [], [])
+        assert (site['variants'][0]['url'], site['variants'][0]['probe']) == ('https://d.test/u/{}', 'https://d.test/u/{}/summary.json')
+
+
+class TestKeepEntry:
+    @pytest.mark.parametrize('verdict, rank, sources, kept', [
+        ('ok', None, {'previous'}, True),
+        ('blocked', 50, {'maigret'}, True),
+        ('blocked', None, {'whatsmyname'}, True),
+        ('blocked', None, {'previous'}, False),      # 没人维护规则、又验证不了
+        ('same', 1, {'maigret'}, False),
+        ('unreachable', 1, {'maigret'}, True),       # 换个网络也许能用
+        ('unreachable', None, {'previous', 'maigret'}, False),
+        ('dead', 1, {'whatsmyname'}, False),
+    ])
+    def test_keep(self, verdict, rank, sources, kept):
+        assert bp.keep_entry({'verdict': verdict}, rank, sources) is kept
+
+
+class TestUpstreamFields:
+    def test_wmn_page_and_probe_are_separate(self):
+        site = {'name': 'S', 'uri_check': 'https://api.s.test/{account}', 'uri_pretty': 'https://s.test/@{account}',
+                'e_string': 'x', 'm_string': 'y', 'known': ['bob'], 'headers': {'Accept-Encoding': 'br', 'X-A': '1'}}
+        item, = bp.parse_wmn({'sites': [site]})
+        assert (item['url'], item['probe'], item['_known'], item['headers']) == (
+            'https://s.test/@{}', 'https://api.s.test/{}', ['bob'], {'X-A': '1'})
+
+    @pytest.mark.parametrize('extra', [{'activation': {'method': 'x'}}, {'requestPayload': {}, 'requestMethod': 'POST'}])
+    def test_maigret_sites_needing_a_token_or_post_are_skipped(self, extra):
+        assert bp.parse_maigret({'sites': {'S': {'url': 'https://s.test/{username}', **extra}}}) == []
 
 
 class TestAtomicWrite:
@@ -379,7 +461,7 @@ class TestBuildSanityChecks:
     """回归:上游改了数据格式时,解析结果会骤减甚至为空 —— 以前会照样写出一份残缺的 platforms.json。"""
 
     def _sites(self, n, prefix):
-        return {f'{prefix}{i}': {'url': f'https://{prefix}{i}.example.com/{{username}}'} for i in range(n)}
+        return {f'{prefix}{i}': {'url': f'https://{prefix}{i}.example.com/{{username}}', 'alexaRank': i + 1} for i in range(n)}
 
     def _run(self, monkeypatch, tmp_path, raw, mins=None, total=None):
         out = tmp_path / 'platforms.json'
@@ -390,7 +472,16 @@ class TestBuildSanityChecks:
             monkeypatch.setattr(bp, 'MIN_PLATFORMS_PER_SOURCE', mins)
         if total is not None:
             monkeypatch.setattr(bp, 'MIN_PLATFORMS_TOTAL', total)
+        monkeypatch.setattr(bp.verify_platforms, 'verify_sites', self._verify)
+        self.verified: list = []
         return out
+
+    def _verify(self, sites):
+        self.verified.append([s['name'] for s in sites])
+        return [{'name': s['name'], 'verdict': self.verdict,
+                 'entry': {'name': s['name'], 'url': s['variants'][0]['url'], 'category': s['category']}} for s in sites]
+
+    verdict = 'ok'
 
     def test_collapsed_source_aborts_and_keeps_existing_file(self, monkeypatch, tmp_path):
         raw = {'maigret': {'sites': self._sites(5, 'm')}, 'sherlock': {}, 'whatsmyname': {'sites': []}}
@@ -412,6 +503,27 @@ class TestBuildSanityChecks:
         names = {item['name'] for item in json.loads(out.read_text())}
         assert 'Broken' not in names and len(names) == 8
 
+    def test_mostly_unreachable_means_our_network_is_down(self, monkeypatch, tmp_path):
+        """代理断了的时候几乎全都连不上,不能据此把平台库删空。"""
+        raw = {'maigret': {'sites': self._sites(9, 'm')}, 'sherlock': {'s': {'url': 'https://s.example.com/{}'}},
+               'whatsmyname': {'sites': [{'name': 'W', 'uri_check': 'https://w.example.com/{account}'}]}}
+        out = self._run(monkeypatch, tmp_path, raw, mins={'maigret': 1, 'sherlock': 1, 'whatsmyname': 1}, total=0)
+        self.verdict = 'unreachable'
+        with pytest.raises(RuntimeError, match='连不上'):
+            bp.build()
+        assert out.read_text() == '"existing"'
+
+    def test_reuse_only_verifies_changed_sites(self, monkeypatch, tmp_path):
+        raw = {'maigret': {'sites': self._sites(3, 'm')}, 'sherlock': {'s': {'url': 'https://s.example.com/{}'}},
+               'whatsmyname': {'sites': [{'name': 'W', 'uri_check': 'https://w.example.com/{account}'}]}}
+        self._run(monkeypatch, tmp_path, raw, mins={'maigret': 1, 'sherlock': 1, 'whatsmyname': 1}, total=1)
+        cache = str(tmp_path / 'cache')
+        os.makedirs(cache)
+        assert bp.build(cache_dir=cache, reuse=True) == 5
+        raw['sherlock']['s']['errorMsg'] = 'nope'
+        assert bp.build(cache_dir=cache, reuse=True) == 5
+        assert self.verified == [['m0', 'm1', 'm2', 's', 'W'], ['s']]
+
     def test_too_few_after_merge_aborts(self, monkeypatch, tmp_path):
         raw = {'maigret': {'sites': self._sites(2, 'm')}, 'sherlock': {'s': {'url': 'https://s.example.com/{}'}},
                'whatsmyname': {'sites': [{'name': 'W', 'uri_check': 'https://w.example.com/{account}'}]}}
@@ -422,32 +534,7 @@ class TestBuildSanityChecks:
         assert out.read_text() == '"existing"'
 
 
-class TestDedupByUrl:
-    """回归:上游三个库给同一个网址起不同的名字,按名字去重拦不住。"""
-
-    def _item(self, name, url, nf=0, mc=0, category='other'):
-        return {'name': name, 'url': url, 'not_found': ['x'] * nf, 'must_contain': ['y'] * mc, 'category': category}
-
-    def test_entry_with_more_rules_wins(self):
-        items = [self._item('Calendy', 'https://calendly.com/{}', nf=1),
-                 self._item('Calendly', 'https://www.calendly.com/{}/', nf=1, mc=2)]
-        assert [i['name'] for i in bp.dedup_by_url(items)] == ['Calendly']
-
-    def test_tie_goes_to_the_one_with_a_real_category(self):
-        items = [self._item('Giphy (Channel)', 'https://giphy.com/channel/{}', nf=1),
-                 self._item('Giphy', 'https://giphy.com/channel/{}', nf=1, category='video')]
-        assert [i['name'] for i in bp.dedup_by_url(items)] == ['Giphy']
-
-    def test_full_tie_keeps_the_first_and_order_is_preserved(self):
-        items = [self._item('B', 'https://b.com/{}'), self._item('A1', 'https://a.com/{}'),
-                 self._item('A2', 'http://a.com/{}'), self._item('C', 'https://c.com/{}')]
-        assert [i['name'] for i in bp.dedup_by_url(items)] == ['B', 'A1', 'C']
-
-    def test_different_paths_are_not_merged(self):
-        items = [self._item('Steam', 'https://steamcommunity.com/id/{}'),
-                 self._item('Steam (Group)', 'https://steamcommunity.com/groups/{}')]
-        assert len(bp.dedup_by_url(items)) == 2
-
+class TestUrlTemplates:
     @pytest.mark.parametrize('url', ['https://Example.com/U/{}', 'http://www.example.com/u/{}/',
                                      'https://{}.example.com', 'https://example.com/a?b={}'])
     def test_url_key_matches_the_runtime_one(self, url):

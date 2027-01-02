@@ -775,6 +775,14 @@ class TestBatchLookup:
 # ====================================================================
 @needs_dns
 class TestMxLookupSuccess:
+    def test_null_mx_means_no_mail(self, mx_answers):
+        """回归:example.com 的空 MX(RFC 7505)显示成「优先级 0 → (空白)」,验证邮箱时还说 MX 有效。"""
+        mx_answers.answer = [_mx(0, '.')]
+        got = gt.mx_lookup('example.com')
+        assert (got['_error_kind'], got['_error']) == (gt.MX_ERR_NULL_MX, 'example.com 声明了不接收邮件（空 MX 记录）')
+        email = gt.email_validate('a@example.com')
+        assert (email['mx_valid'], email['mx_error']) == (False, 'null_mx')
+
     def test_records_are_sorted_by_preference_without_trailing_dots(self, mx_answers):
         mx_answers.answer = [
             _mx(30, 'alt2.aspmx.l.google.com.'),
@@ -783,6 +791,7 @@ class TestMxLookupSuccess:
         ]
         assert gt.mx_lookup('example.com') == {
             'domain': 'example.com',
+            'provider': 'Google Workspace',
             'records': [
                 {'preference': 1, 'exchange': 'aspmx.l.google.com'},
                 {'preference': 10, 'exchange': 'alt1.aspmx.l.google.com'},
@@ -849,7 +858,7 @@ _MUST = gt.Platform('Must', 'https://must.test/u/{}', 'code',
                     must_contain=(b'"player_id":', b'profile-card'))
 _BOTH = gt.Platform('Both', 'https://both.test/u/{}', 'code',
                     not_found=(b'no such user',), must_contain=(b'profile-card',))
-_BODY_LIMIT = 65536   # _check_username 只读响应体的前 64 KB
+_BODY_LIMIT = 262144      # 源码里的 USERNAME_BODY_LIMIT(写死:改了上限要知道)
 
 
 @pytest.fixture
@@ -891,10 +900,12 @@ class TestCheckUsernameMustContain:
         served.respond(200, b'<DIV CLASS="Profile-Card">ALICE</DIV>')
         assert gt._check_username(_MUST, 'alice', 5)[2] == gt.STATUS_FOUND
 
-    @pytest.mark.parametrize('status', [404, 410, 500])
-    def test_non_200_is_not_found_whatever_the_body_says(self, served, status):
+    @pytest.mark.parametrize('status, verdict', [
+        (404, gt.STATUS_NOT_FOUND), (410, gt.STATUS_NOT_FOUND),
+        (403, gt.STATUS_WAF), (500, gt.STATUS_NETWORK_ERROR)])
+    def test_non_200_never_counts_as_found(self, served, status, verdict):
         served.respond(status, b'<div class="profile-card">alice</div>')
-        assert gt._check_username(_MUST, 'alice', 5) == (_MUST, None, gt.STATUS_NOT_FOUND)
+        assert gt._check_username(_MUST, 'alice', 5) == (_MUST, None, verdict)
 
     def test_body_platform_is_fetched_with_one_streamed_get(self, served):
         served.respond(200, b'profile-card')
@@ -902,7 +913,7 @@ class TestCheckUsernameMustContain:
         (url, kwargs), = served.calls
         assert url == 'https://must.test/u/alice'
         assert kwargs.get('method', 'GET').upper() == 'GET'    # 要看正文 → 不能用 HEAD
-        assert kwargs['stream'] is True                        # 流式读取才能只读前 64 KB
+        assert kwargs['stream'] is True                        # 流式读取:得出结论就能停
         assert kwargs['timeout'] == 7
 
     @pytest.mark.parametrize('body', [b'profile-card', b'nothing to see'])
@@ -923,21 +934,31 @@ class TestCheckUsernameMustContain:
         assert status == expected
         assert url == ('https://both.test/u/alice' if expected == gt.STATUS_FOUND else None)
 
-    def test_waf_page_is_reported_as_blocked_not_as_found(self, served):
-        served.respond(200, b'<title>Just a moment...</title><div class="profile-card">alice</div>')
+    def test_waf_page_is_reported_as_blocked_not_as_missing(self, served):
+        served.respond(200, b'<title>Just a moment...</title><p>Checking...</p>')
         assert gt._check_username(_MUST, 'alice', 5) == (_MUST, None, gt.STATUS_WAF)
 
-    def test_marker_after_the_first_64kb_is_never_read(self, served):
+    def test_site_marker_beats_a_protection_script_on_a_normal_page(self, served):
+        """开了 Cloudflare 防护的站点,正常页面里也会带质询脚本的地址;站点自己的标志已经说明账号存在。"""
+        served.respond(200, b'<script src="/cdn-cgi/challenge-platform/x.js"></script><div class="profile-card">')
+        assert gt._check_username(_MUST, 'alice', 5)[2] == gt.STATUS_FOUND
+
+    def test_marker_after_the_limit_is_never_read(self, served):
         resp = served.respond(200, b'x' * _BODY_LIMIT + b'profile-card' + b'y' * 4096)
         assert gt._check_username(_MUST, 'alice', 5) == (_MUST, None, gt.STATUS_NOT_FOUND)
         assert resp.raw.bytes_read == _BODY_LIMIT
 
-    def test_marker_ending_exactly_at_64kb_still_counts(self, served):
+    def test_reading_stops_as_soon_as_the_marker_is_seen(self, served):
+        resp = served.respond(200, b'profile-card' + b'x' * _BODY_LIMIT)
+        assert gt._check_username(_MUST, 'alice', 5)[2] == gt.STATUS_FOUND
+        assert resp.raw.bytes_read == 65536
+
+    def test_marker_ending_exactly_at_the_limit_still_counts(self, served):
         marker = b'profile-card'
         served.respond(200, b'x' * (_BODY_LIMIT - len(marker)) + marker + b'y' * 4096)
         assert gt._check_username(_MUST, 'alice', 5)[2] == gt.STATUS_FOUND
 
-    def test_not_found_marker_after_the_first_64kb_is_not_seen_either(self, served):
+    def test_not_found_marker_after_the_limit_is_not_seen_either(self, served):
         served.respond(200, b'<div class="profile-card">' + b'x' * _BODY_LIMIT + b'no such user')
         assert gt._check_username(_BOTH, 'alice', 5)[2] == gt.STATUS_FOUND
 
@@ -1253,7 +1274,8 @@ def _csv_rows(text: str) -> list:
 
 
 _SPYEYES_LINK = 'https://github.com/Akxan/SpyEyes'   # 页脚的项目链接，不属于查询结果
-_WAF_NOTE = '提示: 1 个被拦截(WAF / 限流)'             # 示例数据里 Twitter 是 waf
+_WAF_NOTE = '提示: 1 个没有回答(反爬拦截、限流或要求登录)'             # 示例数据里 Twitter 是 waf
+_SAME_NOTE = '命中只说明该网站有这个用户名,不代表是同一个人,请点开主页核对。'
 
 
 def _out_links(probe) -> list:
@@ -1304,6 +1326,7 @@ class TestUsernameReportContent:
             '## 用户名扫描: `alice`',
             '**共扫描 5 个平台 · 命中 3 个账号**',
             f'_{_WAF_NOTE}_',
+            f'_{_SAME_NOTE}_',
             f'### {_CODE_ZH} (1/2)',
             '| 平台 | 主页地址 |',
             '|---|---|',
@@ -1319,7 +1342,7 @@ class TestUsernameReportContent:
         probe = _HtmlProbe(gt._to_html(self.PREFIX, _scan_result()))
         assert probe.texts['title'] == ['SpyEyes 报告 — alice']
         assert probe.texts['h1'] == ['alice']
-        assert probe.texts['p'] == ['用户名扫描 共扫描 5 个平台 · 命中 3 个账号', _WAF_NOTE]
+        assert probe.texts['p'] == ['用户名扫描 共扫描 5 个平台 · 命中 3 个账号', _WAF_NOTE, _SAME_NOTE]
         assert probe.texts['h2'] == [f'{_CODE_ZH}1/2', f'{_CHINESE_ZH}2/2']
         assert probe.texts['th'] == ['平台', '主页地址', '平台', '主页地址']
         assert probe.texts['td'] == ['GitHub', _GITHUB_URL, 'Weibo', _WEIBO_URL, 'Zhihu', _ZHIHU_URL]
@@ -1335,6 +1358,7 @@ class TestUsernameReportContent:
             '用户名扫描: alice',
             '共扫描 5 个平台 · 命中 3 个账号',
             _WAF_NOTE,
+            _SAME_NOTE,
             f'── {_CODE_ZH} (1/2) ──',
             f'  {"GitHub":30} {_GITHUB_URL}',
             f'── {_CHINESE_ZH} (2/2) ──',
@@ -1365,9 +1389,9 @@ class TestUsernameReportContent:
         sheet_title, root = _write_xmind(tmp_path, self.PREFIX, _scan_result())
         assert sheet_title == 'SpyEyes 报告 — alice'
         assert root.title == '👤 SpyEyes 报告 · username · alice'
-        meta, note, code, chinese = root.children
+        meta, note, same, code, chinese = root.children
         assert meta.title.startswith('⏱') and meta.children == []
-        assert note.title == _WAF_NOTE
+        assert (note.title, same.title) == (_WAF_NOTE, _SAME_NOTE)
         assert (code.title, code.markers, code.href) == (f'{_CODE_ZH} (1/2)', ['flag-blue'], None)
         assert [(leaf.title, leaf.href, leaf.markers) for leaf in code.children] == [
             ('GitHub', _GITHUB_URL, ['task-done']),
@@ -1406,10 +1430,11 @@ class TestUsernameReportContent:
         gt.set_lang('en')
         data = _scan_result()
         md = _md_body(gt._to_markdown(self.PREFIX, data))
-        assert md[:6] == [
+        assert md[:7] == [
             '## Username scan: `alice`',
             '**Scanned 5 platforms · Found 3 accounts**',
-            '_note: 1 blocked (WAF / rate limit)_',
+            '_note: 1 gave no answer (bot wall, rate limit or login required)_',
+            '_A match means the username is taken there, not that it is the same person. Open the page to check._',
             '### Code & Dev (1/2)',
             '| Platform | Profile URL |',
             '|---|---|',
@@ -1421,7 +1446,7 @@ class TestUsernameReportContent:
         assert '── Code & Dev (1/2) ──' in gt._to_txt(self.PREFIX, data).splitlines()
         assert _csv_rows(gt._to_csv(self.PREFIX, data))[0] == ['Category', 'Platform', 'Profile URL', 'Status']
         _, root = _write_xmind(tmp_path, self.PREFIX, data)
-        assert [topic.title for topic in root.children[2:]] == [
+        assert [topic.title for topic in root.children[3:]] == [
             'Code & Dev (1/2)', 'Chinese Platforms (CN/TW/HK/SG/MY) (2/2)',
         ]
         assert _HtmlProbe(gt._to_graph_html(self.PREFIX, data)).texts['li'] == ['Group 2', 'Account 3']
@@ -1480,7 +1505,7 @@ class TestUsernameReportEscaping:
         # 没有任何内容被解析成标签或事件属性
         assert probe.texts['script'] == [gt._REPORT_JS] and 'official' not in probe.tags
         assert not [attr for a in probe.attrs['a'] for attr in a if attr.startswith('on')]
-        assert '>Evil&lt;script&gt;alert(1)&lt;/script&gt;</td>' in html
+        assert '>Evil&lt;script&gt;alert(1)&lt;/script&gt;</td>' in html.replace('<wbr>', '')     # <wbr> 只是断行位置
         assert '&amp;amp;' not in html and '&amp;lt;' not in html and '&amp;quot;' not in html
 
     def test_markdown_escapes_pipes_so_every_row_keeps_two_cells(self):
@@ -1911,7 +1936,7 @@ class TestMaybeSaveDispatch:
         gt._maybe_save(str(out), self.PREFIX, _scan_result())
         sheet_title, root = _xmind_outline(out)
         assert sheet_title == 'SpyEyes 报告 — alice'
-        assert [topic.title for topic in root.children[1:]] == [_WAF_NOTE, f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
+        assert [topic.title for topic in root.children[1:]] == [_WAF_NOTE, _SAME_NOTE, f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
 
     def test_xmind_failure_goes_to_stderr_and_is_not_announced_as_saved(self, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(gt, '_to_xmind', lambda prefix, data, out_path: 'XMind generation failed: disk full')

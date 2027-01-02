@@ -422,7 +422,7 @@ class TestInfrastructure:
     def test_plain_server(self, net):
         net.a['example.com'], net.ip['51.178.83.21'] = ['51.178.83.21'], self.OVH
         net.ns = ['ns1.dns-parking.com']
-        net.mx = {'records': [{'preference': 1, 'exchange': 'aspmx.l.google.com'}]}
+        net.mx = {'provider': 'Google Workspace', 'records': [{'preference': 1, 'exchange': 'aspmx.l.google.com'}]}
         assert gt._domain_infrastructure('example.com', 'example.com') == {
             'servers': [{'ip': '51.178.83.21', 'provider': 'OVH SAS', 'asn': 16276, 'country_code': 'FR',
                          'country': 'France', 'city': 'Gravelines'}],
@@ -461,8 +461,8 @@ class TestInfrastructure:
         assert sorted(net.looked_up) == sorted(f'51.178.83.{i}' for i in range(gt.WHOIS_MAX_SERVER_IPS))
 
     @pytest.mark.parametrize('mx, expected', [
-        ({'_error': 'x', '_error_kind': gt.MX_ERR_NO_MX}, '未开通邮箱（没有 MX 记录）'),
-        ({'records': [{'preference': 0, 'exchange': ''}]}, '未开通邮箱（没有 MX 记录）'),       # Null MX
+        ({'_error': 'x', '_error_kind': gt.MX_ERR_NO_MX}, '未开通邮箱（这个域名不收邮件）'),
+        ({'_error': 'x', '_error_kind': gt.MX_ERR_NULL_MX}, '未开通邮箱（这个域名不收邮件）'),
         ({'_error': 'timeout', '_error_kind': gt.MX_ERR_DNS_FAILED}, None)])                     # 没查到 ≠ 没有
     def test_no_mail(self, net, mx, expected):
         net.mx = mx
