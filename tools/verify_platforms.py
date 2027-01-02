@@ -212,7 +212,8 @@ def verify_site(site: dict) -> dict:
         if not names:
             continue
         template = variant.get("probe") or variant["url"]
-        for headers in ([{}, variant["headers"]] if variant.get("headers") else [{}]):
+        header_sets: list[dict[str, str]] = [{}, variant["headers"]] if variant.get("headers") else [{}]
+        for headers in header_sets:
             try:
                 fake: dict[str, Page] = {}
                 for n in FAKE_NAMES:
