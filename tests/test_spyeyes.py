@@ -4162,15 +4162,21 @@ class TestSubdomainStageProgress:
                             lambda d: {'a.example.com', 'b.example.com'})
         gt.passive_collect_subdomains('example.com', show_progress=True)
         err = capsys.readouterr().err
-        # 每个源都应该有一行(成功的显示候选数,空的显示 0)
-        assert 'crtsh' in err
-        assert 'hackertarget' in err
-        assert 'otx' in err
-        assert 'certspotter' in err
-        assert 'wayback' in err     # v1.4.9 新增源
-        assert 'subfinder' in err   # v1.4.8 新增源
-        # crtsh 应显示 2 个候选(数字)
-        assert '2' in err
+        # 每个源都应该有一行,用正式名称,数字对齐
+        assert sorted(err.splitlines(), key=str.lower) == [
+            '   AlienVault OTX       0 个', '   Cert Spotter         0 个', '   crt.sh               2 个',
+            '   HackerTarget         0 个', '   subfinder            0 个', '   Wayback Machine      0 个']
+
+    def test_missing_tool_is_not_shown_as_zero_results(self, monkeypatch, capsys):
+        """没装 subfinder 和「subfinder 没找到」是两回事。"""
+        monkeypatch.setattr('sys.stderr.isatty', lambda: True)
+        for name in gt.SUBDOMAIN_SOURCES:
+            monkeypatch.setitem(gt.SUBDOMAIN_SOURCES, name, lambda d: set())
+        monkeypatch.setitem(gt.SUBDOMAIN_SOURCES, 'subfinder', lambda d: gt._source_fail('not_installed'))
+        result = gt.passive_collect_subdomains('example.com', show_progress=True)
+        line = next(x for x in capsys.readouterr().err.splitlines() if 'subfinder' in x)
+        assert line == '   subfinder       ' + gt.t('source.not_installed')
+        assert result['skipped'] == {'subfinder': 'not_installed'} and result['sources']['subfinder'] == 0
 
     def test_passive_collect_silent_when_progress_off(self, monkeypatch, capsys):
         """show_progress=False 时不写 stderr(测试场景需要)。"""
@@ -4181,7 +4187,7 @@ class TestSubdomainStageProgress:
         monkeypatch.setitem(gt.SUBDOMAIN_SOURCES, 'crtsh', lambda d: {'a.example.com'})
         gt.passive_collect_subdomains('example.com', show_progress=False)
         err = capsys.readouterr().err
-        assert 'crtsh' not in err
+        assert err == ''
 
     def test_passive_collect_errors_show_up(self, monkeypatch, capsys):
         """单源抛异常 → 在 stderr 显示 error 行 + 继续其它源。"""
@@ -4197,8 +4203,7 @@ class TestSubdomainStageProgress:
                             lambda d: {'good.example.com'})
         result = gt.passive_collect_subdomains('example.com', show_progress=True)
         err = capsys.readouterr().err
-        assert 'crtsh' in err
-        assert 'rate limit' in err
+        assert '   crt.sh          没查到：rate limit' in err.splitlines()
         # 主流程不受影响
         assert 'good.example.com' in result['candidates']
 
@@ -4268,8 +4273,8 @@ class TestSubdomainStageI18n:
         gt.set_lang('zh')
         zh = gt.t('subdomain.stage_passive')
         assert en != zh
-        assert 'Stage 1/4' in en
-        assert '阶段 1/4' in zh
+        assert 'Step 1/4' in en
+        assert '第 1/4 步' in zh
 
 
 # ====================================================================

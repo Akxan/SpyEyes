@@ -1007,16 +1007,16 @@ class TestPrintInvestigate:
         out = capsys.readouterr().out
         lines = out.splitlines()
         assert ' ========== 综合调查 ==========' in lines
-        assert ' 综合调查报告: example.com' in lines
-        assert ' 任务: 4 成功 · 0 失败 · 接力: 2 完成 · 耗时: 12.34s' in lines
-        assert '预算' not in out and '名额' not in out
+        assert ' 综合调查报告：example.com' in lines
+        assert ' 查了 1 个 IP · 查了 1 个用户名 · 用时 12 秒' in lines
+        assert '时间用完' not in out and '没有继续查' not in out
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_ZH]
         assert block(out, '─ 域名注册信息 ─')[1:] == [
             '   注册商: Example Registrar', '   负责人: (未公开)', '   注册组织: -', '   邮箱: abuse@example.com',
             '   创建日期: 1995-08-14', '   到期日期: -', '   DNS 服务器: a.ns.example, b.ns.example']
         assert block(out, '─ 邮件服务器 ─')[1:] == ['   [ + ]   10  mx1.example.com']
         assert block(out, '─ 子域名 ─')[1:] == [
-            '   2 个活子域 / 3 个候选',
+            '   找到 3 个子域名，2 个在用',
             f"   [ + ] {col('www.example.com', 35)} 93.184.216.34",
             f"   [ + ] {col('cdn.example.com', 35)} edge.cdn.net",
         ]
@@ -1025,7 +1025,7 @@ class TestPrintInvestigate:
             '   ✗ 10.0.0.1: reserved range',
         ]
         assert block(out, '─ 域名邮箱 ─')[1:] == [
-            '   抓取到 1 个邮箱 (共爬取 8 页)',
+            '   找到 1 个邮箱，读了 8 个网页',
             f"   [ + ] {col('john.doe@example.com', 45)} (网页爬取, GitHub)",
         ]
         # 只列命中的平台:GitLab=None 与内部的 _statuses 都不该出现
@@ -1041,11 +1041,11 @@ class TestPrintInvestigate:
         out = capsys.readouterr().out
         lines = out.splitlines()
         assert ' ========== Comprehensive Investigation ==========' in lines
-        assert ' Investigation Report for example.com' in lines
-        assert ' Tasks: 4 done · 0 failed · Pivots: 2 done · Elapsed: 12.34s' in lines
+        assert ' Investigation of example.com' in lines
+        assert ' IPs looked up: 1 · usernames looked up: 1 · 12 s' in lines
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_EN]
-        assert '   2 alive / 3 total' in lines
-        assert '   1 emails harvested across 8 pages' in lines
+        assert '   2 of 3 subdomains are in use' in lines
+        assert '   1 addresses found, 8 pages read' in lines
         assert line_with(out, '(john.doe)').endswith('→ 1 hits')
         assert '   Registrar: Example Registrar' in lines
 
@@ -1068,17 +1068,17 @@ class TestPrintInvestigate:
         gt.print_investigate({'target': 'example.com', 'tasks': None, 'pivots': None, '_stats': None})
         out = capsys.readouterr().out
         lines = out.splitlines()
-        assert ' Tasks: 0 done · 0 failed · Pivots: 0 done · Elapsed: 0s' in lines
+        assert lines[lines.index(' Investigation of example.com') + 1] == ''        # 什么都没查,就不写概要
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_EN]
         assert block(out, '─ Domain registration ─')[1:] == ['   Registrar: -', '   Organization: -', '   Emails: -',
                                               '   Created: -', '   Expires: -', '   Name Servers: -']
         assert lines.count('   (no data)') == 2
-        assert '   0 alive / 0 total' in lines
-        assert '   0 emails harvested across 0 pages' in lines
+        assert '   0 of 0 subdomains are in use' in lines
+        assert '   0 addresses found, 0 pages read' in lines
 
     @pytest.mark.parametrize('lang, expected', [
-        ('zh', ' ⚠ 已超出时间预算 — 部分接力被跳过'),
-        ('en', ' ⚠ Budget exceeded — some pivots were skipped'),
+        ('zh', ' ⚠ 时间用完了，有些 IP 或用户名没来得及查，可以用 --budget 延长时间'),
+        ('en', ' ⚠ Time ran out, so some IPs or usernames were not looked up. Use --budget to allow more time.'),
     ])
     def test_budget_warning(self, capsys, lang, expected):
         gt.set_lang(lang)
@@ -1087,16 +1087,23 @@ class TestPrintInvestigate:
         gt.print_investigate(data)
         assert expected in capsys.readouterr().out.splitlines()
 
-    @pytest.mark.parametrize('lang, expected', [
-        ('zh', ' 名额用完：还有 7 个 IP、2 个邮箱没有继续查（可用 --max-pivot-ips / --max-pivot-emails 调大）'),
-        ('en', ' Limit reached: 7 more IP(s) and 2 more mailbox(es) were not followed up (raise --max-pivot-ips / --max-pivot-emails)'),
+    @pytest.mark.parametrize('lang, skipped, expected', [
+        ('zh', {'ips': 7, 'emails': 2}, [' 还有 7 个 IP 没有继续查，可以加大 --max-pivot-ips', ' 还有 2 个邮箱没有继续查，可以加大 --max-pivot-emails']),
+        ('zh', {'ips': 20, 'emails': 0}, [' 还有 20 个 IP 没有继续查，可以加大 --max-pivot-ips']),     # 没有剩下的就不提
+        ('en', {'ips': 0, 'emails': 2}, [' Mailboxes not looked up because of the limit: 2. Raise --max-pivot-emails to include them.']),
     ])
-    def test_truncation_notice(self, capsys, lang, expected):
+    def test_truncation_notice(self, capsys, lang, skipped, expected):
         gt.set_lang(lang)
         data = investigate_data()
-        data['_stats']['truncated'] = {'ips': 7, 'emails': 2}
+        data['_stats']['truncated'] = skipped
         gt.print_investigate(data)
-        assert expected in capsys.readouterr().out.splitlines()
+        assert [line for line in capsys.readouterr().out.splitlines() if '--max-pivot' in line] == expected
+
+    def test_failed_lookups_are_counted(self, capsys):
+        data = investigate_data()
+        data['_stats']['tasks_failed'] = 2
+        gt.print_investigate(data)
+        assert ' 查了 1 个 IP · 查了 1 个用户名 · 2 项没查成 · 用时 12 秒' in capsys.readouterr().out.splitlines()
 
     def test_long_lists_are_capped_with_a_more_line(self, capsys):
         data = investigate_data()
@@ -1949,8 +1956,8 @@ class TestHandleChoiceInvestigate:
         prompts = feed('example.com', answer, '2')
         gt.handle_choice(10)
         assert investigate.calls == [(('example.com',), {'depth': depth})]
-        assert '接力深度?' in prompts[1]
-        assert ' 综合调查报告: example.com' in capsys.readouterr().out.splitlines()
+        assert '要不要继续往下查' in prompts[1]
+        assert ' 综合调查报告：example.com' in capsys.readouterr().out.splitlines()
 
     def test_save_dir_file_name(self, feed, fake, tmp_path):
         fake('do_investigate', {'_error': '仅支持域名', 'target': '8.8.8.8'})
@@ -2456,7 +2463,7 @@ class TestRunCliHumanOutput:
             'depth': 1, 'budget': 300.0, 'max_pivot_ips': 20, 'max_pivot_emails': 15,
             'quick': True, 'probe': True, 'show_progress': True})]
         lines = capsys.readouterr().out.splitlines()
-        assert ' 综合调查报告: example.com' in lines
+        assert ' 综合调查报告：example.com' in lines
         assert '     GitHub: https://github.com/john.doe' in lines
         assert self.last_history() == {'cmd': 'investigate', 'query': 'example.com', 'target': 'example.com',
                                        'tasks_done': 4, 'tasks_failed': 0, 'pivots_done': 2, 'elapsed': 12.34}

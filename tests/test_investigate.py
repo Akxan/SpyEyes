@@ -401,3 +401,22 @@ def test_busiest_servers_are_looked_up_first(monkeypatch):
     monkeypatch.setattr(gt, 'track_ip', lambda ip: {'ip': ip})
     data = gt.do_investigate('x.com', max_pivot_ips=1, show_progress=False)
     assert list(data['pivots']['ips']) == ['9.9.9.9'] and data['_stats']['truncated']['ips'] == 2
+
+
+class TestInvestigateGraphMatchesTheReport:
+    """回归:关系图画了 1806 个账号,其中一千多个来自「太常见」的名字,而报告里明确不列它们。"""
+
+    def graph(self, tasks=None, users=None):
+        graph = gt._build_investigate_graph('example.com', tasks or {}, {'ips': {}, 'users': users or {}})
+        return [n['label'] for n in graph['nodes']]
+
+    def test_accounts_of_very_common_names_are_left_out(self):
+        common = {f'site{i}': f'https://s{i}.test/stan' if i < 60 else None for i in range(200)}
+        tasks = {'emails': {'emails': [{'address': 'stan@example.com'}, {'address': 'jane.roe@example.com'}]}}
+        users = {'stan@example.com': {'local_part': 'stan', 'result': common},
+                 'jane.roe@example.com': {'local_part': 'jane.roe', 'result': {'GitHub': 'https://github.com/jane.roe'}}}
+        assert self.graph(tasks, users) == ['example.com', 'stan@example.com', 'jane.roe@example.com', 'GitHub / jane.roe']
+
+    def test_anonymous_forwarding_address_is_left_out(self):
+        tasks = {'whois': {'emails': ['e89d6901ba3e470e8cedc3eaa32a0074-1697561@contact.gandi.net', 'admin@example.com']}}
+        assert self.graph(tasks) == ['example.com', 'admin@example.com']

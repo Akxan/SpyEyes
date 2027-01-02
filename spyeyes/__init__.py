@@ -610,15 +610,15 @@ TRANSLATIONS: dict = {
         'diff.no_changes':            'No changes detected — both scans are identical',
         'diff.err_load':              'Failed to load JSON: {path}',
         'diff.err_invalid':           'Invalid input — both files must be enumerate_subdomains() JSON output',
-        'subdomain.stage_passive':    'Stage 1/4: Fetching passive sources (crt.sh / CertSpotter / HackerTarget / OTX / Wayback / subfinder) ...',
-        'subdomain.stage_wildcard':   'Stage 2/4: Detecting wildcard DNS ...',
-        'subdomain.stage_dns':        'Stage 3/4: Resolving {n} candidates via DNS ...',
-        'subdomain.stage_probe':      'Stage 4/4: HTTP-probing {n} alive subdomains ...',
-        'subdomain.stage_js_extract': 'Stage 4b: JS-extract pass — verifying {n} new hosts found in HTML bodies ...',
-        'subdomain.source_done':      '[{name:>13}] {n:>4} candidates',
-        'subdomain.source_err':       '[{name:>13}] error: {err}',
-        'subdomain.wildcard_yes':     'wildcard detected — results may be unreliable',
-        'subdomain.wildcard_no':      'no wildcard',
+        'subdomain.stage_passive': 'Step 1/4: asking public sources …',
+        'subdomain.stage_wildcard': 'Step 2/4: checking whether made-up names resolve too (wildcard DNS) …',
+        'subdomain.stage_dns': 'Step 3/4: resolving {n} names …',
+        'subdomain.stage_probe': 'Step 4/4: opening {n} subdomains to see which ones answer …',
+        'subdomain.stage_js_extract': 'Checking {n} more names found in page source …',
+        'subdomain.source_done':      '{name}{n:>6}',
+        'subdomain.source_err':       '{name}no answer: {err}',
+        'subdomain.wildcard_yes':     'Yes, every name resolves, so names found by guessing prove nothing',
+        'subdomain.wildcard_no':      'No, results are reliable',
         'prompt.input_subdomain':     'Enter target domain (e.g. example.com): ',
         'prompt.subdomain_probe':     'Run HTTP probe to fetch <title>?\n   [ 1 ] Yes (default)  [ 2 ] No\n  Choose [1/2, default 1] : ',
         'prompt.subdomain_bruteforce': 'Enable DNS dictionary bruteforce? (~220 prefixes, +5-15s)\n   [ 1 ] No (default, passive only)  [ 2 ] Yes (more thorough)\n  Choose [1/2, default 1] : ',
@@ -829,22 +829,26 @@ TRANSLATIONS: dict = {
         'menu.investigate':           'Investigate (multi-source dossier)',
         'section.investigate':        'Comprehensive Investigation',
         'prompt.input_investigate':   'Enter target domain : ',
-        'prompt.investigate_depth':   'Pivot depth?\n   [ 1 ] Standard (subdomain→IP, email→user) — default\n   [ 2 ] Atomic only (no pivots, faster)\n  Choose [1/2, default 1] : ',
-        'investigate.stage_start':    'Starting comprehensive investigation: {target}',
-        'investigate.stage_atomic':   'Stage 1: 4 atomic tasks (whois / mx / subdomain / domain-emails)…',
-        'investigate.stage_ip_pivot': 'Stage 2a: enriching {n} IPs (subdomain → ip)…',
-        'investigate.stage_user_pivot':'Stage 2b: scanning {n} email local-parts (email → user, {workers} parallel)…',
+        'prompt.investigate_depth': 'Also look into the IPs and mailboxes it finds?\n   [ 1 ] Yes: who owns each IP, and which sites have the same username (default)\n   [ 2 ] No, just the domain itself (faster)\n  Choose [1/2, default 1] : ',
+        'investigate.stage_start': 'Investigating {target}',
+        'investigate.stage_atomic': 'Step 1: registration, mail servers, subdomains and domain emails, all at once …',
+        'investigate.stage_ip_pivot': 'Step 2: who owns these {n} IPs …',
+        'investigate.stage_user_pivot': 'Step 3: looking for accounts under {n} mailbox usernames …',
         'investigate.task_done':      '[{elapsed}s] {sym} {name}',
         'investigate.ip_pivot_done':  '[{n}/{total}] {sym} {ip}{summary}',
         'investigate.user_pivot_done':'[{n}/{total}] {sym} {local}{summary}',
-        'investigate.budget_warn':    '⚠  budget exhausted, skipping remaining work',
-        'investigate.elapsed_total':  'Total elapsed: {elapsed}s',
-        'investigate.title':          'Investigation Report for {target}',
-        'investigate.summary':        'Tasks: {tasks_done} done · {tasks_failed} failed · Pivots: {pivots_done} done · Elapsed: {elapsed}s',
-        'investigate.budget_exceeded':'Budget exceeded — some pivots were skipped',
-        'investigate.truncated':      'Limit reached: {ips} more IP(s) and {emails} more mailbox(es) were not followed up (raise --max-pivot-ips / --max-pivot-emails)',
-        'investigate.subdomain_summary':'{alive} alive / {total} total',
-        'investigate.email_summary':  '{total} emails harvested across {pages} pages',
+        'investigate.budget_warn': '⚠  Time is up, skipping the rest',
+        'investigate.elapsed_total': 'Finished in {elapsed} s',
+        'investigate.title': 'Investigation of {target}',
+        'investigate.checked_ips': 'IPs looked up: {n}',
+        'investigate.checked_users': 'usernames looked up: {n}',
+        'investigate.tasks_failed': 'failed: {n}',
+        'investigate.took': '{n} s',
+        'investigate.budget_exceeded': 'Time ran out, so some IPs or usernames were not looked up. Use --budget to allow more time.',
+        'investigate.more_ips': 'IPs not looked up because of the limit: {n}. Raise --max-pivot-ips to include them.',
+        'investigate.more_emails': 'Mailboxes not looked up because of the limit: {n}. Raise --max-pivot-emails to include them.',
+        'investigate.subdomain_summary': '{alive} of {total} subdomains are in use',
+        'investigate.email_summary': '{total} addresses found, {pages} pages read',
         'investigate.section_whois':  'Domain registration',
         'investigate.section_mx':     'Mail servers',
         'investigate.section_subdomain':'Subdomains',
@@ -911,7 +915,7 @@ TRANSLATIONS: dict = {
         'source.rdap_unsupported': 'not offered for this TLD',
         'source.not_found':     'no record',
         'source.failed':             'Sources that could not be queried: {items}',
-        'subdomain.bruteforce_done':  '[{name:>13}] {n:>4} candidates ({new} new)',
+        'subdomain.bruteforce_done':  '{name}{n:>6} ({new} new)',
         'err.subdomain_need_domain':  'subdomain: a domain or --batch FILE is required',
         'demails.source_err':         '[{name:>8}] error: {err}',
         'demails.tag_verified':       '✓ verified',
@@ -1111,15 +1115,15 @@ TRANSLATIONS: dict = {
         'diff.no_changes':            '无变化 — 两次扫描完全一致',
         'diff.err_load':              '加载 JSON 失败:{path}',
         'diff.err_invalid':           '输入无效 — 两份文件必须是 enumerate_subdomains() 的 JSON 输出',
-        'subdomain.stage_passive':    '阶段 1/4:拉取被动数据源(crt.sh / CertSpotter / HackerTarget / OTX / Wayback / subfinder)...',
-        'subdomain.stage_wildcard':   '阶段 2/4:通配符 DNS 检测 ...',
-        'subdomain.stage_dns':        '阶段 3/4:DNS 解析 {n} 个候选 ...',
-        'subdomain.stage_probe':      '阶段 4/4:HTTP probe {n} 个活跃子域 ...',
-        'subdomain.stage_js_extract': '阶段 4b:JS 解析 — 验证从页面 body 抽出的 {n} 个新 host ...',
-        'subdomain.source_done':      '[{name:>13}] {n:>4} 个候选',
-        'subdomain.source_err':       '[{name:>13}] 错误:{err}',
-        'subdomain.wildcard_yes':     '检测到通配符 — 结果可信度降低',
-        'subdomain.wildcard_no':      '无通配符',
+        'subdomain.stage_passive': '第 1/4 步：查询公开数据源 …',
+        'subdomain.stage_wildcard': '第 2/4 步：检查是不是随便什么名字都能解析（通配符 DNS）…',
+        'subdomain.stage_dns': '第 3/4 步：逐个解析 {n} 个名字 …',
+        'subdomain.stage_probe': '第 4/4 步：访问 {n} 个子域名，看哪些有响应 …',
+        'subdomain.stage_js_extract': '再核实网页源码里出现的 {n} 个新名字 …',
+        'subdomain.source_done':      '{name}{n:>6} 个',
+        'subdomain.source_err':       '{name}没查到：{err}',
+        'subdomain.wildcard_yes':     '是，随便什么名字都能解析，靠猜得到的结果不可信',
+        'subdomain.wildcard_no':      '不是，结果可信',
         'prompt.input_subdomain':     '请输入目标域名（如 example.com）：',
         'prompt.subdomain_probe':     '是否抓 HTTP <title> 信息？\n   [ 1 ] 是（默认）  [ 2 ] 否\n  请选择 [1/2，默认 1] : ',
         'prompt.subdomain_bruteforce': '是否启用 DNS 字典爆破？(~220 个前缀，+5-15 秒)\n   [ 1 ] 否（默认，仅被动源）  [ 2 ] 是（更全面）\n  请选择 [1/2，默认 1] : ',
@@ -1329,22 +1333,26 @@ TRANSLATIONS: dict = {
         'menu.investigate':           '综合调查 (多源整合档案)',
         'section.investigate':        '综合调查',
         'prompt.input_investigate':   '请输入目标域名 : ',
-        'prompt.investigate_depth':   '接力深度?\n   [ 1 ] 标准 (子域→IP, 邮箱→用户) — 默认\n   [ 2 ] 仅原子查询 (不接力,更快)\n  请选择 [1/2, 默认 1] : ',
-        'investigate.stage_start':    '开始综合调查: {target}',
-        'investigate.stage_atomic':   '阶段 1: 4 个原子任务并发 (whois / mx / subdomain / domain-emails)…',
-        'investigate.stage_ip_pivot': '阶段 2a: 接力查询 {n} 个 IP (子域 → IP)…',
-        'investigate.stage_user_pivot':'阶段 2b: 接力扫描 {n} 个邮箱本地部分 (邮箱 → 用户名, {workers} 并发)…',
+        'prompt.investigate_depth': '查到的 IP 和邮箱要不要继续往下查？\n   [ 1 ] 要：IP 属于谁、邮箱用户名在哪些网站有账号（默认）\n   [ 2 ] 不要，只查域名本身（更快）\n  请选择 [1/2，默认 1] : ',
+        'investigate.stage_start': '开始综合调查：{target}',
+        'investigate.stage_atomic': '第 1 步：同时查注册信息、邮件服务器、子域名和域名邮箱 …',
+        'investigate.stage_ip_pivot': '第 2 步：查 {n} 个 IP 属于谁 …',
+        'investigate.stage_user_pivot': '第 3 步：用 {n} 个邮箱用户名到各网站找账号 …',
         'investigate.task_done':      '[{elapsed}s] {sym} {name}',
         'investigate.ip_pivot_done':  '[{n}/{total}] {sym} {ip}{summary}',
         'investigate.user_pivot_done':'[{n}/{total}] {sym} {local}{summary}',
-        'investigate.budget_warn':    '⚠  预算耗尽,跳过剩余工作',
-        'investigate.elapsed_total':  '总耗时: {elapsed}s',
-        'investigate.title':          '综合调查报告: {target}',
-        'investigate.summary':        '任务: {tasks_done} 成功 · {tasks_failed} 失败 · 接力: {pivots_done} 完成 · 耗时: {elapsed}s',
-        'investigate.budget_exceeded':'已超出时间预算 — 部分接力被跳过',
-        'investigate.truncated':      '名额用完：还有 {ips} 个 IP、{emails} 个邮箱没有继续查（可用 --max-pivot-ips / --max-pivot-emails 调大）',
-        'investigate.subdomain_summary':'{alive} 个活子域 / {total} 个候选',
-        'investigate.email_summary':  '抓取到 {total} 个邮箱 (共爬取 {pages} 页)',
+        'investigate.budget_warn': '⚠  时间用完了，剩下的不查了',
+        'investigate.elapsed_total': '总共用时 {elapsed} 秒',
+        'investigate.title': '综合调查报告：{target}',
+        'investigate.checked_ips': '查了 {n} 个 IP',
+        'investigate.checked_users': '查了 {n} 个用户名',
+        'investigate.tasks_failed': '{n} 项没查成',
+        'investigate.took': '用时 {n} 秒',
+        'investigate.budget_exceeded': '时间用完了，有些 IP 或用户名没来得及查，可以用 --budget 延长时间',
+        'investigate.more_ips': '还有 {n} 个 IP 没有继续查，可以加大 --max-pivot-ips',
+        'investigate.more_emails': '还有 {n} 个邮箱没有继续查，可以加大 --max-pivot-emails',
+        'investigate.subdomain_summary': '找到 {total} 个子域名，{alive} 个在用',
+        'investigate.email_summary': '找到 {total} 个邮箱，读了 {pages} 个网页',
         'investigate.section_whois':  '域名注册信息',
         'investigate.section_mx':     '邮件服务器',
         'investigate.section_subdomain':'子域名',
@@ -1410,7 +1418,7 @@ TRANSLATIONS: dict = {
         'source.rdap_unsupported': '该后缀不提供',
         'source.not_found':     '没有记录',
         'source.failed':             '没查成的数据源:{items}',
-        'subdomain.bruteforce_done':  '[{name:>13}] {n:>4} 个候选(新增 {new} 个)',
+        'subdomain.bruteforce_done':  '{name}{n:>6} 个（新增 {new} 个）',
         'err.subdomain_need_domain':  'subdomain:需要提供域名或 --batch 文件',
         'demails.source_err':         '[{name:>8}] 错误:{err}',
         'demails.tag_verified':       '✓ 已验证',
@@ -4425,20 +4433,23 @@ def passive_collect_subdomains(domain: str, *, show_progress: bool = True) -> di
                 errors[name] = type(e).__name__
                 sources_count[name] = 0
                 if show_progress:
-                    _stage_log(f"   {Color.Re}{t('subdomain.source_err', name=name, err=str(e)[:60])}{Color.Reset}")
+                    _stage_log(f"   {Color.Re}{t('subdomain.source_err', name=_pad(_source_name(name), 16), err=str(e)[:60])}{Color.Reset}")
                 continue
             sources_count[name] = len(hosts)
             candidates |= hosts
             if reason == 'not_installed':
                 skipped[name] = reason
-            elif reason:
+                if show_progress:
+                    _stage_log(f"   {Color.Bl}{_pad(_source_name(name), 16)}{_source_error_text(reason)}{Color.Reset}")
+                continue
+            if reason:
                 errors[name] = reason
                 if show_progress:
-                    _stage_log(f"   {Color.Ye}{t('subdomain.source_err', name=name, err=_source_error_text(reason))}{Color.Reset}")
+                    _stage_log(f"   {Color.Ye}{t('subdomain.source_err', name=_pad(_source_name(name), 16), err=_source_error_text(reason))}{Color.Reset}")
                 continue
             if show_progress:
                 color = Color.Gr if hosts else Color.Bl  # 命中 = 绿,空 = 蓝
-                _stage_log(f"   {color}{t('subdomain.source_done', name=name, n=len(hosts))}{Color.Reset}")
+                _stage_log(f"   {color}{t('subdomain.source_done', name=_pad(_source_name(name), 16), n=len(hosts))}{Color.Reset}")
     return {'sources': sources_count, 'candidates': candidates, 'errors': errors, 'skipped': skipped}
 
 
@@ -4644,7 +4655,7 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
         bruteforce_count = len(new_bf)
         candidates = candidates | bf_cands
         if show_progress:
-            _stage_log(f"   {Color.Bl}{t('subdomain.bruteforce_done', name='bruteforce', n=len(bf_cands), new=bruteforce_count)}{Color.Reset}")
+            _stage_log(f"   {Color.Bl}{t('subdomain.bruteforce_done', name=_pad(_source_name('bruteforce'), 16), n=len(bf_cands), new=bruteforce_count)}{Color.Reset}")
 
     # 2) wildcard 探测(独立,失败不阻塞主流程)
     if show_progress:
@@ -6079,7 +6090,8 @@ def _build_investigate_graph(target: str, tasks: dict, pivots: dict) -> dict:
         if isinstance(wem, str):
             wem = [wem]
         for em in (wem or []):
-            if isinstance(em, str) and em:
+            # 注册商的匿名转发地址(e89d6901ba3e…@contact.gandi.net)看不出任何信息,不画
+            if isinstance(em, str) and em and not re.match(r'[0-9a-f]{16,}', em, re.I):
                 _add_node(em, 'email')
                 _add_edge(target, em, 'whois_email')
 
@@ -6124,7 +6136,7 @@ def _build_investigate_graph(target: str, tasks: dict, pivots: dict) -> dict:
             continue
         result = ud.get('result')
         local = ud.get('local_part', '')
-        if not isinstance(result, dict):
+        if not isinstance(result, dict) or _is_common_name(result):     # 太常见的名字,报告里也不列出账号
             continue
         for plat_name, url in result.items():
             if plat_name.startswith('_') or not url:
@@ -6221,7 +6233,7 @@ def do_investigate(target: str, *,
                     sym = '✓' if ok else '✗'
                     color = Color.Gr if ok else Color.Re
                     phase1_elapsed = int(time.time() - phase1_start)
-                    _stage_log(f"   {color}{t('investigate.task_done', elapsed=phase1_elapsed, sym=sym, name=name)}{Color.Reset}")
+                    _stage_log(f"   {color}{t('investigate.task_done', elapsed=phase1_elapsed, sym=sym, name=t(f'investigate.section_{name}'))}{Color.Reset}")
         except KeyboardInterrupt:
             ex.shutdown(wait=False, cancel_futures=True)
             raise
@@ -6314,7 +6326,7 @@ def do_investigate(target: str, *,
             if picks:
                 outer = min(INVESTIGATE_USER_PIVOT_OUTER_WORKERS, len(picks))
                 if show_progress:
-                    _stage_log(f"\n {Color.Wh}{t('investigate.stage_user_pivot', n=len(picks), workers=outer)}{Color.Reset}")
+                    _stage_log(f"\n {Color.Wh}{t('investigate.stage_user_pivot', n=len(picks))}{Color.Reset}")
                 # v1.8.0:从串行改并行 — outer 4 邮箱 × inner 50 worker = 200 总线程
                 # (持平单 user 默认 150,单平台 burst 风险≈不变 因为 4 outer 同时打同一平台
                 # 概率极低:每个 outer 同一时刻只有 1/1700 概率打 GitHub)
@@ -7049,6 +7061,22 @@ def print_subdomains(data: dict) -> None:
         print()
 
 
+def _investigate_summary(data: dict) -> str:
+    """综合调查的一句话概要:继续查了多少、有几项没查成、用了多久。"""
+    pivots = data.get('pivots') or {}
+    checked = {name: sum(1 for r in (pivots.get(name) or {}).values() if isinstance(r, dict) and '_error' not in r)
+               for name in ('ips', 'users')}
+    counts = {'checked_ips': checked['ips'], 'checked_users': checked['users'],
+              'tasks_failed': (data.get('_stats') or {}).get('tasks_failed', 0), 'took': round(data.get('elapsed') or 0)}
+    return ' · '.join(t(f'investigate.{key}', n=n) for key, n in counts.items() if n)
+
+
+def _investigate_limits(stats: dict) -> list[str]:
+    """因为名额限制没有继续查的 IP 和邮箱。"""
+    skipped = stats.get('truncated') or {}
+    return [t(f'investigate.more_{kind}', n=skipped[kind]) for kind in ('ips', 'emails') if skipped.get(kind)]
+
+
 def print_investigate(data: dict) -> None:
     """v1.7.0:综合调查终端输出 — 6 个 section,扁平易读.每个 section 失败独立标记."""
     _print_section_header('section.investigate')
@@ -7061,14 +7089,13 @@ def print_investigate(data: dict) -> None:
         return
     target = data.get('target', '')
     stats = data.get('_stats') or {}
-    elapsed = data.get('elapsed', 0)
     print(f" {Color.Wh}{t('investigate.title', target=target)}{Color.Reset}")
-    print(f" {Color.Wh}{t('investigate.summary', tasks_done=stats.get('tasks_done', 0), tasks_failed=stats.get('tasks_failed', 0), pivots_done=stats.get('pivots_done', 0), elapsed=elapsed)}{Color.Reset}")
+    if _investigate_summary(data):
+        print(f" {Color.Wh}{_investigate_summary(data)}{Color.Reset}")
     if stats.get('budget_exceeded'):
         print(f" {Color.Ye}⚠ {t('investigate.budget_exceeded')}{Color.Reset}")
-    trunc = stats.get('truncated') or {}
-    if trunc.get('ips') or trunc.get('emails'):
-        print(f" {Color.Bl}{t('investigate.truncated', ips=trunc.get('ips', 0), emails=trunc.get('emails', 0))}{Color.Reset}")
+    for line in _investigate_limits(stats):
+        print(f" {Color.Bl}{line}{Color.Reset}")
     print()
 
     tasks = data.get('tasks') or {}
@@ -8168,9 +8195,7 @@ def _investigate_blocks(data: dict) -> list:
     out = _whois_overview(whois_data) if isinstance(whois_data, dict) else []
     if stats.get('budget_exceeded'):
         out.append(_Para(t('investigate.budget_exceeded'), 'warn'))
-    trunc = stats.get('truncated') or {}
-    if trunc.get('ips') or trunc.get('emails'):
-        out.append(_Para(t('investigate.truncated', ips=trunc.get('ips', 0), emails=trunc.get('emails', 0))))
+    out += [_Para(line) for line in _investigate_limits(stats)]
 
     def _task(name: str) -> tuple[dict, list]:
         """返回 (任务结果, 出错时要显示的块)。"""
@@ -8329,8 +8354,7 @@ def _report_doc(prefix: str, data: Any) -> _Report:
         blocks = _diff_blocks(data)
     elif cmd == 'investigate' and 'tasks' in data:
         subject = str(data.get('target', query))
-        summary = t('investigate.summary', tasks_done=stats.get('tasks_done', 0), tasks_failed=stats.get('tasks_failed', 0),
-                    pivots_done=stats.get('pivots_done', 0), elapsed=data.get('elapsed', 0))
+        summary = _investigate_summary(data)
         blocks = _investigate_blocks(data)
     elif cmd == 'phone':
         valid = data.get('is_valid')

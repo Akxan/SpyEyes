@@ -248,7 +248,7 @@ class TestEveryFormatTellsTheWholeStory:
         sections = [gt.t(f'investigate.section_{s}') for s in ('whois', 'mx', 'subdomain', 'ip_pivot', 'emails', 'user_pivot')]
         self.check(tmp_path, 'investigate_example.com', investigate_data(), *sections, 'Reg Inc', 'Hetzner', 'mx.example.com',
                    'www.example.com', 'AS24940', 'timeout', 'guess@example.com', 'https://github.com/jane',
-                   gt.t('investigate.budget_exceeded'), gt.t('investigate.truncated', ips=2, emails=0))
+                   gt.t('investigate.budget_exceeded'), gt.t('investigate.more_ips', n=2))
 
     def test_failed_registration_still_reports_the_providers(self, tmp_path):
         data = {'_error': 'registry says no', 'domain': 'example.com', 'dns_provider': 'Cloudflare', 'servers': whois_data()['servers']}
