@@ -225,11 +225,26 @@ class TestEveryFormatTellsTheWholeStory:
     def check(self, tmp_path, prefix, data, *expected):
         for fmt, text in every_text_format(tmp_path, prefix, data).items():
             for item in expected:
-                assert item in text, f'{fmt} 缺少 {item!r}'
+                assert item in text.replace('\u00a0', ' '), f'{fmt} 缺少 {item!r}'
 
     def test_subdomain_warns_about_failed_sources_and_truncation(self, tmp_path):
         self.check(tmp_path, 'subdomain_example.com', subdomain_data(),
                    gt.t('subdomain.truncated', skipped=120, limit=5000), gt._format_source_breakdown(subdomain_data()))
+
+    def test_source_status_never_breaks_between_mark_and_name(self):
+        """「✓ Wayback Machine: 2」折行时要整个换到下一行,不能把 ✓ 留在上一行末尾。"""
+        names = ('certspotter', 'crtsh', 'hackertarget', 'otx', 'subfinder', 'wayback')
+        data = subdomain_data(sources=dict.fromkeys(names, 282), _stats={'total': 4, 'alive': 4})
+        text = gt._to_txt('subdomain_example.com', data)
+        lines = text[text.index('数据源：'):text.index('──')].split('\n')
+        assert [line for line in lines if line] == [
+            '数据源：✓ Cert Spotter: 282 · ✓ crt.sh: 282 · ✓ HackerTarget: 282 · ✓ AlienVault OTX: 282 ·',
+            '✓ subfinder: 282 · ✓ Wayback Machine: 282']
+        assert '✓\u00a0Wayback\u00a0Machine:\u00a0282' in gt._to_html('subdomain_example.com', data)
+        for other in (gt._to_markdown, gt._to_csv, gt._to_txt):
+            assert '\u00a0' not in other('subdomain_example.com', data)
+        inv = gt._to_csv('investigate_example.com', investigate_data())
+        assert '✓ crt.sh: ' in inv and '\u00a0' not in inv
 
     def test_emails_warn_about_failed_sources_and_skipped_targets(self, tmp_path):
         self.check(tmp_path, 'domain-emails_example.com', emails_data(),
@@ -414,6 +429,20 @@ class TestGraphData:
         assert {s for s, d in links if d == '192.0.2.1'} == {'www.example.com', 'old.example.com'}
         assert unresolved == 2 and not [n for _, n in nodes if 'gone' in n]
 
+    def test_hosts_with_the_same_set_of_ips_share_one_node(self):
+        """CDN 常常一次给 8 个 IP:13 个主机 × 8 个 IP 两两连线会糊成一团,看不出它们放在一起。"""
+        cdn = [f'198.51.100.{i}' for i in range(8)]
+        subs = [*[_sub(f'h{i}.example.com', *cdn) for i in range(13)], _sub('solo.example.com', '192.0.2.8', '192.0.2.9')]
+        data = subdomain_data(subdomains=subs)
+        nodes, links, _ = gt._graph_data('subdomain_example.com', data)
+        ips = [n for n in nodes if n['kind'] == 'ip']
+        assert [(n.get('short'), n['name']) for n in ips] == [
+            ('198.51.100.0 +7', ', '.join(cdn)), (None, '192.0.2.8'), (None, '192.0.2.9')]   # 只有一个主机在用的不合并
+        assert len(links) == 14 + 13 + 2
+        page = gt._to_graph_html('subdomain_example.com', data)
+        assert '>198.51.100.0 +7</text>' in page and '198.51.100.7</title>' in page     # 完整地址在悬停提示里,也搜得到
+        assert f"{gt.t('graph.kind.ip')} <b>10</b>" in page                             # 图例写的是 IP 的个数,不是节点数
+
     def test_whois_shows_who_provides_what(self):
         nodes, links, _ = _named('whois_example.com', whois_data())
         assert links == {
@@ -424,7 +453,7 @@ class TestGraphData:
 
     def test_emails_are_grouped_by_source(self):
         _, links, _ = _named('domain-emails_example.com', emails_data())
-        assert {s for s, d in links if d == 'jane@example.com'} == {'crawl', 'github'}
+        assert {s for s, d in links if d == 'jane@example.com'} == {'网页爬取', 'GitHub'}
 
     def test_investigation_treats_the_domain_itself_as_a_host(self):
         """域名自己也解析到 IP:要画成「域名 → 主机 → IP」,不然 IP 会和子域名挤在同一列。"""

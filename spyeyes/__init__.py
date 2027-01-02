@@ -1802,7 +1802,16 @@ def _wrap_words(text: str, width: int) -> list[str]:
             lines.append(word)
         else:
             lines[-1] = joined
-    return lines
+    return [line.replace('\u00a0', ' ') for line in lines]
+
+
+def _clip(text: str, width: int) -> str:
+    """截到指定显示宽度以内,截掉了东西时以「…」结尾。"""
+    if display_width(text) <= width:
+        return text
+    while text and display_width(text) > width - 1:
+        text = text[:-1]
+    return text.rstrip() + '…'
 
 
 def print_field(label: str, value: Any, *, width: int = 20, indent: str = ' ') -> None:
@@ -4908,6 +4917,11 @@ def enumerate_subdomains(domain: str, *, probe: bool = True,
 # 输入:两份 enumerate_subdomains 的 JSON 输出
 # 输出:{added: [...], removed: [...], changed: [{host, before, after, changes}], unchanged_count}
 
+def _keep_together(text: str) -> str:
+    """折行时不能从中间断开的一小段(「✓ Wayback Machine: 2」):里面的空格换成不换行空格。"""
+    return text.replace(' ', '\u00a0')
+
+
 def _format_source_breakdown(data: dict) -> str:
     """v1.6.8:格式化所有源的状态字符串(报告 / 终端共用)。
     v1.6.9:emoji ✅⊘❌ → ✓○✗(PDF 中文字体不支持 emoji,会乱码;✓○✗ 在 STSong-Light
@@ -7093,10 +7107,11 @@ def print_subdomains(data: dict) -> None:
         print(f" {Color.Re}⚠ {t('subdomain.wildcard_warn')}{Color.Reset}")
     if stats.get('truncated'):
         print(f" {Color.Ye}⚠ {t('subdomain.truncated', skipped=stats['truncated'], limit=stats.get('max_hosts', stats.get('total', 0)))}{Color.Reset}")
-    # v1.6.8:用新 _format_source_breakdown 显示完整 6 源状态(✅/⊘/❌)
-    breakdown = _format_source_breakdown(data)
-    if breakdown:
-        print(f" {Color.Bl}{t('subdomain.source_breakdown', breakdown=breakdown)}{Color.Reset}")
+    terminal = sys.stdout.isatty()
+    for note in [b.text for b in _subdomain_notes(data) if b.kind == 'note']:
+        lines = _wrap_words(note, shutil.get_terminal_size().columns - 2) if terminal else [note.replace('\u00a0', ' ')]
+        for line in lines:
+            print(f" {Color.Bl}{line}{Color.Reset}")
     print()
 
     if not subs:
@@ -7108,21 +7123,30 @@ def print_subdomains(data: dict) -> None:
 
     if alive:
         print(f" {Color.Cy}┌─ {t('subdomain.alive_section')} ({len(alive)}) ─{Color.Reset}")
+        # 每列按最长的一格对齐(个别特别长的不撑开整列);标题占剩下的宽度,放不下就截断,不折到下一行
+        host_width = min(48, max(len(s.get('host') or '') for s in alive))
+        ip_width = min(40, max(len(_short_ips(s)) for s in alive))
+        room = shutil.get_terminal_size().columns - host_width - ip_width - 22 if terminal else 60
         for s in alive:
             host = s.get('host', '')
             ip_str = _short_ips(s)
             status = s.get('http_status')
             status_str = f"{Color.Gr}{status}{Color.Reset}" if status and status < 400 else \
                          (f"{Color.Ye}{status}{Color.Reset}" if status else f"{Color.Bl}-{Color.Reset}")
-            title = s.get('title') or ''
-            title_str = f"  {Color.Bl}{title[:60]}{Color.Reset}" if title else ''
-            print(f" {Color.Wh}[ {Color.Gr}+ {Color.Wh}] {host:40} {Color.Gr}{ip_str:28}{Color.Reset}  HTTP {status_str}{title_str}")
+            title = _clip(s.get('title') or '', min(60, room)) if room >= 10 else ''
+            title_str = f"  {Color.Bl}{title}{Color.Reset}" if title else ''
+            print(f" {Color.Wh}[ {Color.Gr}+ {Color.Wh}] {host:{host_width}}  {Color.Gr}{ip_str:{ip_width}}{Color.Reset}"
+                  f"  HTTP {status_str}{title_str}")
         print()
 
     if dead:
         print(f" {Color.Cy}┌─ {t('subdomain.dead_section')} ({len(dead)}) ─{Color.Reset}")
-        for s in dead:
-            print(f" {Color.Wh}[ {Color.Re}- {Color.Wh}] {s.get('host', '')}{Color.Reset}")
+        names = [str(s.get('host') or '') for s in dead]
+        if terminal:    # 动辄几百个名字,在终端里分几列显示;输出到管道 / 文件时一行一个,方便脚本处理
+            print('\n'.join(_txt_names(names, shutil.get_terminal_size().columns)))
+        else:
+            for name in names:
+                print(f" {Color.Wh}[ {Color.Re}- {Color.Wh}] {name}{Color.Reset}")
         print()
 
 
@@ -8094,6 +8118,7 @@ def _subdomain_notes(data: dict) -> list:
                            limit=stats.get('max_hosts', stats.get('total', 0))), 'warn'))
     breakdown = _format_source_breakdown(data)
     if breakdown:
+        breakdown = ' · '.join(map(_keep_together, breakdown.split(' · ')))
         out.append(_Para(t('subdomain.source_breakdown', breakdown=breakdown)))
     return out
 
@@ -8526,7 +8551,7 @@ def _md_render_blocks(blocks: list) -> list[str]:
             text = f'`{_md_escape(block.text)}`' if block.name else _md_escape(block.text)
             lines += [f"{'#' * max(2, block.level - 1)} {text}{note}", '']
         elif isinstance(block, _Para):
-            text = _md_escape(block.text)
+            text = _md_escape(block.text.replace('\u00a0', ' '))
             lines += [{'lead': f'**{text}**', 'warn': f'> ⚠ {text}', 'error': f'> ❌ {text}'}.get(block.kind, text), '']
         elif isinstance(block, _Lifeline):
             if _life_text(block):
@@ -9464,7 +9489,7 @@ def _graph_data(prefix: str, data: Any) -> tuple[list[dict], list[tuple[str, str
             addr = str(e.get('address') or '')
             kind = 'guess' if _email_source_group(e.get('sources', [])) == 'pattern' else 'email'
             for source in e.get('sources') or ['?'] if addr else []:
-                _add(_add('', f'source:{source}', 'group', source), f'email:{addr}', kind, addr, f'mailto:{addr}')
+                _add(_add('', f'source:{source}', 'group', _source_name(source)), f'email:{addr}', kind, addr, f'mailto:{addr}')
     elif cmd == 'subdomain' and 'subdomains' in data:
         for s in _dict_items(data['subdomains']):
             if not s.get('alive'):
@@ -9505,7 +9530,27 @@ def _graph_data(prefix: str, data: Any) -> tuple[list[dict], list[tuple[str, str
             if kind == 'ip' and not parent:         # 域名本身也是一台主机:和子域名排在同一列
                 parent = _add('', f'host:{root}', 'subdomain', root, f'https://{root}/')
             _add(parent, ids[dst], kind, str(known[dst].get('label') or dst), url)
-    return list(nodes.values()), [(s, d) for s, d in links if s != d], unresolved
+    return *_graph_merge_ips(list(nodes.values()), [(s, d) for s, d in links if s != d]), unresolved
+
+
+def _graph_merge_ips(nodes: list[dict], links: list[tuple[str, str]]) -> tuple[list[dict], list[tuple[str, str]]]:
+    """几个主机用的是完全相同的一组 IP(CDN 常常一次给 8 个)时,把这组 IP 合成一个节点「151.101.0.223 +7」。
+    不合并的话 13 个主机 × 8 个 IP 要画 104 条交叉的线,反而看不出它们放在一起。"""
+    parents: dict[str, list[str]] = {n['id']: [] for n in nodes if n['kind'] == 'ip'}
+    for s, d in links:
+        if d in parents:
+            parents[d].append(s)
+    groups: dict[tuple, list[dict]] = {}
+    for n in nodes:
+        if len(parents.get(n['id'], ())) > 1:
+            groups.setdefault(tuple(sorted(parents[n['id']])), []).append(n)
+    merged: set[str] = set()
+    for group in groups.values():
+        if len(group) > 1:
+            group[0].update(name=', '.join(n['name'] for n in group), count=len(group),
+                            short=f"{group[0]['name']} +{len(group) - 1}")
+            merged.update(n['id'] for n in group[1:])
+    return [n for n in nodes if n['id'] not in merged], [(s, d) for s, d in links if d not in merged]
 
 
 def _graph_layout(nodes: list[dict], links: list[tuple[str, str]]) -> tuple[list[dict], list[tuple[str, str]], int, int, int]:
@@ -9571,12 +9616,7 @@ def _graph_layout(nodes: list[dict], links: list[tuple[str, str]]) -> tuple[list
         width = 0
         for nid in column:
             node = by_id[nid]
-            label = str(node['name'])[:200]
-            if display_width(label) > _GRAPH_MAX_LABEL:
-                while display_width(label) > _GRAPH_MAX_LABEL - 1:
-                    label = label[:-1]
-                label += '…'
-            node['label'] = label
+            node['label'] = label = _clip(str(node.get('short') or node['name'])[:200], _GRAPH_MAX_LABEL)
             width = max(width, round(display_width(label) * 7.3) + 30)
         for nid in column:
             by_id[nid].update(x=x, y=round(y[nid], 1), w=width)
@@ -9603,7 +9643,10 @@ def _to_graph_html(prefix: str, data: Any) -> str:
     """关系图:独立的 HTML(静态 SVG,不依赖任何外部脚本)。"""
     report = _report_doc(prefix, data)
     nodes, links, unresolved = _graph_data(prefix, data)
-    kinds = Counter(n['kind'] for n in nodes if n['kind'] != 'root')
+    kinds: Counter = Counter()
+    for n in nodes:
+        if n['kind'] != 'root':
+            kinds[n['kind']] += n.get('count', 1)
     nodes, links, width, height, dropped = _graph_layout(nodes, links)
     index = {n['id']: i for i, n in enumerate(nodes)}
     incoming = Counter(d for _, d in links)
@@ -9675,12 +9718,12 @@ def _txt_table(block: _TableBlock) -> list[str]:
     return lines
 
 
-def _txt_names(names: list[str]) -> list[str]:
+def _txt_names(names: list[str], line_width: int = _TXT_WIDTH) -> list[str]:
     """一长串名字 → 像 ls 那样排成几列(先竖着往下读)。"""
     if not names:
         return []
     width = max(map(display_width, names)) + 2
-    columns = max(1, (_TXT_WIDTH - 2) // width) if len(names) > 12 else 1
+    columns = max(1, (line_width - 2) // width) if len(names) > 12 else 1
     height = -(-len(names) // columns)
     return [('  ' + ''.join(_pad(n, width) for n in names[i::height])).rstrip() for i in range(height)]
 
@@ -9743,7 +9786,8 @@ def _csv_long_rows(blocks: list) -> list[list]:
         if isinstance(block, _Heading):
             section, sub = (block.text, '') if block.level <= 3 else (section, block.text)
         elif isinstance(block, _Para):
-            rows.append([where, '', t('report.error' if block.kind == 'error' else 'report.note'), block.text])
+            rows.append([where, '', t('report.error' if block.kind == 'error' else 'report.note'),
+                         block.text.replace('\u00a0', ' ')])
         elif isinstance(block, _ListBlock):
             rows += [[where, c.text, '', ''] for c in block.items]
         elif isinstance(block, _TableBlock) and block.kv:
@@ -9860,7 +9904,7 @@ def _to_xmind(prefix: str, data: Any, out_path: str) -> Optional[str]:
                     topics.append(_topic(block.text + note, _block_topics(blocks[i:end]), markers=['flag-blue']))
                     i = end
                 elif isinstance(block, _Para):
-                    topics.append(_topic(block.text, markers=['flag-red' if block.kind == 'error' else
+                    topics.append(_topic(block.text.replace('\u00a0', ' '), markers=['flag-red' if block.kind == 'error' else
                                                               'symbol-warning' if block.kind == 'warn' else 'symbol-info']))
                 elif isinstance(block, _Lifeline):
                     topics += [_topic(_life_text(block), markers=['symbol-info'])] if _life_text(block) else []
@@ -10398,12 +10442,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help='Comma-separated categories: code,social,chinese,spanish,... / 用逗号分隔的类别')
     # v1.1.0
     sp.add_argument('--recursive', action='store_true',
-                    help='Recursively scan usernames discovered in profile pages (v1.1.0)')
+                    help='Recursively scan usernames discovered in profile pages')
     sp.add_argument('--depth', type=int, default=2,
                     help=f'Max recursive depth, 0-{RECURSIVE_MAX_DEPTH} (default: 2; only with --recursive)')
 
     sp = sub.add_parser('permute', parents=[common],
-                        help='Generate username permutations / 生成用户名变形 (v1.1.0)')
+                        help='Generate username permutations / 生成用户名变形')
     sp.add_argument('name', help='Name or text to permute (e.g. "John Doe")')
     sp.add_argument('--method', choices=['strict', 'all'], default='strict',
                     help='Permutation method: strict (default, multi-part perms) '
@@ -10429,7 +10473,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # v1.3.0: 子域名枚举
     sp = sub.add_parser('subdomain', parents=[common],
-                        help='Enumerate subdomains / 子域名枚举 (v1.3.0)')
+                        help='Enumerate subdomains / 子域名枚举')
     # v1.5.0:domain 改 nargs='?',允许只用 --batch 而不传 domain
     sp.add_argument('domain', nargs='?', help='Target domain (e.g. example.com)')
     # v1.5.0:批量域名输入 — 每行一个域名,逐个跑独立报告
@@ -10465,7 +10509,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # v1.4.0: 域名邮箱枚举(OSINT email harvest)
     sp = sub.add_parser('domain-emails', parents=[common],
-                        help='Enumerate emails for a domain / 域名邮箱枚举 (v1.4.0)')
+                        help='Enumerate emails for a domain / 域名邮箱枚举')
     sp.add_argument('domain', help='Target domain (e.g. example.com)')
     sp.add_argument('--no-crawl', action='store_true', dest='no_crawl',
                     help='Skip the site crawl; passive sources only'
@@ -10495,13 +10539,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     # v1.5.0:Diff 模式 — 对比两次子域扫描 JSON
     sp = sub.add_parser('diff', parents=[common],
-                        help='Compare two subdomain scan JSON files / 对比两次子域扫描 (v1.5.0)')
+                        help='Compare two subdomain scan JSON files / 对比两次子域扫描')
     sp.add_argument('old', help='Old scan JSON file (e.g. monday.json)')
     sp.add_argument('new', help='New scan JSON file (e.g. friday.json)')
 
     # v1.7.0:综合调查 — 一次输入 domain,自动 fan-out + 单向 pivot,出整合报告
     sp = sub.add_parser('investigate', parents=[common],
-                        help='Comprehensive multi-source investigation / 综合调查 (v1.7.0)')
+                        help='Comprehensive multi-source investigation / 综合调查')
     sp.add_argument('target', help='Target domain (v2 will add email/ip/username)')
     sp.add_argument('--depth', type=int, choices=[0, 1], default=1,
                     help='Pivot depth: 0=atomic-only, 1=with pivots (default: 1)')

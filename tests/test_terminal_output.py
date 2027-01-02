@@ -936,9 +936,9 @@ class TestPrintSubdomains:
         assert '通配符' not in out
         assert block(out, '活跃子域') == [
             ' ┌─ 活跃子域 (3) ─',
-            f" [ + ] {col('www.example.com', 40)} {col('93.184.216.34 (+1)', 28)}  HTTP 200  Example Domain",
-            f" [ + ] {col('api.example.com', 40)} {col('edge.cdn.net', 28)}  HTTP 403",
-            f" [ + ] {col('vpn.example.com', 40)} {col('10.0.0.1', 28)}  HTTP -",
+            " [ + ] www.example.com  93.184.216.34 (+1)  HTTP 200  Example Domain",
+            f" [ + ] api.example.com  {col('edge.cdn.net', 18)}  HTTP 403",
+            f" [ + ] vpn.example.com  {col('10.0.0.1', 18)}  HTTP -",
         ]
         assert block(out, '不可达') == [' ┌─ 不可达 / 未解析子域 (1) ─', ' [ - ] old.example.com']
 
@@ -992,14 +992,56 @@ class TestPrintSubdomains:
         gt.print_subdomains({'domain': 'example.com', '_stats': {'total': 1, 'alive': 1},
                              'subdomains': [{'host': 'odd.example.com', 'alive': True}]})
         assert line_with(capsys.readouterr().out, 'odd.example.com') == (
-            f" [ + ] {col('odd.example.com', 40)} {col('?', 28)}  HTTP -")
+            " [ + ] odd.example.com  ?  HTTP -")
 
     def test_long_title_is_truncated_to_60_chars(self, capsys):
         title = 'T' * 80
         gt.print_subdomains({'domain': 'example.com', '_stats': {'total': 1, 'alive': 1},
                              'subdomains': [{'host': 'www.example.com', 'alive': True, 'a': ['1.1.1.1'],
                                              'http_status': 200, 'title': title}]})
-        assert line_with(capsys.readouterr().out, 'www.example.com').endswith('HTTP 200  ' + 'T' * 60)
+        assert line_with(capsys.readouterr().out, 'www.example.com').endswith('HTTP 200  ' + 'T' * 59 + '…')
+
+    @staticmethod
+    def _terminal(monkeypatch, columns):
+        monkeypatch.setattr(gt.sys.stdout, 'isatty', lambda: True)
+        monkeypatch.setattr(gt.shutil, 'get_terminal_size', lambda *a, **kw: os.terminal_size((columns, 40)))
+
+    @pytest.mark.parametrize('title', ['T' * 80, '中文标题' * 20])
+    def test_title_never_wraps_to_the_next_line(self, capsys, monkeypatch, title):
+        """标题占终端剩下的宽度:放不下就截断,不能折到下一行把整张表打乱。"""
+        self._terminal(monkeypatch, 72)
+        gt.print_subdomains({'domain': 'example.com', '_stats': {'total': 2, 'alive': 2}, 'subdomains': [
+            {'host': 'www.example.com', 'alive': True, 'a': ['1.1.1.1'], 'http_status': 200, 'title': title},
+            {'host': 'longer-name.example.com', 'alive': True, 'a': ['10.20.30.40'], 'http_status': 200, 'title': 'Short'}]})
+        out = capsys.readouterr().out
+        rows = [line_with(out, 'www.example.com'), line_with(out, 'longer-name')]
+        assert rows[0].endswith('…') and 68 <= gt.display_width(rows[0]) < 72
+        assert rows[1].endswith('HTTP 200  Short')
+        assert rows[0].index('HTTP') == rows[1].index('HTTP')
+
+    def test_source_line_wraps_between_sources(self, capsys, monkeypatch):
+        self._terminal(monkeypatch, 60)
+        gt.print_subdomains(subdomain_data())
+        out = capsys.readouterr().out.splitlines()
+        at = next(i for i, line in enumerate(out) if '数据源：' in line)
+        assert out[at:at + 3] == [' 数据源：✓ crt.sh: 3 · ✓ HackerTarget: 2 ·', ' ○ AlienVault OTX: 0 · ✗ Wayback Machine (错误)', '']
+
+    def test_title_is_dropped_when_there_is_no_room(self, capsys, monkeypatch):
+        self._terminal(monkeypatch, 45)
+        gt.print_subdomains({'domain': 'example.com', '_stats': {'total': 1, 'alive': 1}, 'subdomains': [
+            {'host': 'www.example.com', 'alive': True, 'a': ['1.1.1.1'], 'http_status': 200, 'title': 'Hello'}]})
+        assert line_with(capsys.readouterr().out, 'www.example.com') == ' [ + ] www.example.com  1.1.1.1  HTTP 200'
+
+    def test_unreachable_names_share_lines_in_a_terminal(self, capsys, monkeypatch):
+        """几百个不可达的名字一行一个会把在用的那些顶出屏幕;管道输出仍然一行一个。"""
+        data = {'domain': 'example.com', '_stats': {'total': 30, 'alive': 0},
+                'subdomains': [{'host': f'h{i:02}.example.com', 'alive': False} for i in range(30)]}
+        gt.print_subdomains(data)
+        assert capsys.readouterr().out.count(' [ - ] h') == 30
+        self._terminal(monkeypatch, 80)
+        gt.print_subdomains(data)
+        rows = [line.split() for line in capsys.readouterr().out.splitlines() if 'h0' in line]
+        assert rows[0] == ['h00.example.com', 'h08.example.com', 'h16.example.com', 'h24.example.com']
 
     def test_error(self, capsys):
         gt.print_subdomains({'_error': '域名非法', 'subdomains': [{'host': 'x.example.com', 'alive': True}]})
