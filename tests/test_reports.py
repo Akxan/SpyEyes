@@ -118,7 +118,8 @@ EVERY_COMMAND = {
     'mx_example.com': lambda: {'domain': 'example.com', 'records': [{'preference': 10, 'exchange': 'mx.example.com'}]},
     'permute_John Doe': lambda: {'name': 'John Doe', 'permutations': ['johndoe', 'j.doe']},
     'phone_+1': lambda: {'location': 'US', 'is_valid': True, 'timezones': ['America/New_York']},
-    'history_': lambda: [{'command': 'ip', 'query': '192.0.2.1'}, {'command': 'mx', 'query': 'example.com', 'found': 2}],
+    'history_': lambda: [{'ts': '2026-11-27T10:00:01+0800', 'cmd': 'ip', 'query': '192.0.2.1', 'ok': True},
+                         {'ts': '2026-11-27T10:00:02+0800', 'cmd': 'mx', 'query': 'example.com'}],
 }
 
 
@@ -306,8 +307,8 @@ class TestRecordReports:
 
     def test_list_of_records_becomes_a_table(self):
         page = Page(gt._to_html('history_', EVERY_COMMAND['history_']()))
-        assert page.texts('th') == ['command', 'query', 'found']
-        assert page.texts('td') == ['ip', '192.0.2.1', '', 'mx', 'example.com', '2']
+        assert page.texts('th') == ['时间', '命令', '查询内容', '结果']
+        assert page.texts('td') == ['2026-11-27 10:00:01', 'ip', '192.0.2.1', '成功', '2026-11-27 10:00:02', 'mx', 'example.com', '']
 
 
 class TestLifeline:
@@ -644,7 +645,14 @@ class TestCsvLayout:
         assert gt._csv_safe(-121.89) == '-121.89' and gt._csv_safe('-1+2') == "'-1+2" and gt._csv_safe('-') == "'-"
 
     def test_history_is_a_plain_table(self):
-        assert self.rows('history', [{'ts': '1', 'cmd': 'ip'}, {'ts': '2', 'cmd': 'mx'}]) == [['ts', 'cmd'], ['1', 'ip'], ['2', 'mx']]
+        """回归:以前每个记过的字段占一列,十条记录导出成二十多列、大半是空格。"""
+        assert self.rows('history', [
+            {'ts': '2026-11-27T10:00:01+0800', 'cmd': 'permute', 'query': 'John Doe', 'name': 'John Doe', 'variations': 10, 'found': 7},
+            {'ts': '2026-11-27T10:00:02+0800', 'cmd': 'investigate', 'query': 'example.com', 'target': 'example.com',
+             'tasks_done': 3, 'tasks_failed': 1, 'pivots_done': 2, 'elapsed': 61.7},
+        ]) == [['时间', '命令', '查询内容', '结果'],
+               ['2026-11-27 10:00:01', 'permute', 'John Doe', '10 个变形 · 命中 7 个'],
+               ['2026-11-27 10:00:02', 'investigate', 'example.com', '1 项没查成 · 用时 62 秒']]
 
 
 # ====================================================================

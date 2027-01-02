@@ -853,42 +853,53 @@ class TestPrintSubdomainDiff:
         gt.print_subdomain_diff(diff_data())
         out = capsys.readouterr().out
         lines = out.splitlines()
-        assert ' ========== 子域名 Diff ==========' in lines
-        assert ' 子域名 diff:example.com' in lines
-        assert ' 新增 2 个 · 消失 1 个 · 变更 1 个 · 不变 7 个' in lines
-        assert block(out, '新增子域') == [
-            ' + 新增子域 (2 个)',
-            f"   + {col('new.example.com', 45)} {col('1.1.1.1', 20)} HTTP 200",
-            f"   + {col('v6.example.com', 45)} {col('2001:db8::1', 20)} ",
+        assert ' ========== 子域名变化 ==========' in lines
+        assert ' 对比 example.com 的两次扫描' in lines
+        assert ' 新增 2 个 · 消失 1 个 · 有变化 1 个 · 没变 7 个' in lines
+        assert block(out, '新增的子域名') == [
+            ' 新增的子域名 (2)',
+            f"   + {col('new.example.com', 16)}  {col('1.1.1.1', 20)}  HTTP 200",
+            '   + v6.example.com    2001:db8::1',
         ]
-        assert block(out, '消失子域') == [
-            ' - 消失子域 (1 个)',
-            f"   - {col('gone.example.com', 45)} {col('2.2.2.2', 20)}",
-        ]
-        assert block(out, '变更子域') == [
-            ' ~ 变更子域 (1 个)',
-            f"   ~ {col('api.example.com', 45)} 变更字段: http_status, title",
-            '     http_status: 200 → 503',
-            '     title: API → None',
-        ]
-        assert '无变化' not in out
+        assert block(out, '消失的子域名') == [' 消失的子域名 (1)', '   - gone.example.com  2.2.2.2']
+        assert block(out, '有变化的子域名') == [
+            ' 有变化的子域名 (1)', '   ~ api.example.com', '       HTTP 状态: 200 → 503', '       页面标题: API → （无）']
+        assert '完全一样' not in out and '⚠' not in out
 
     def test_three_groups_en(self, capsys):
         gt.set_lang('en')
         gt.print_subdomain_diff(diff_data())
-        out = capsys.readouterr().out
-        lines = out.splitlines()
-        assert ' ========== Subdomain Diff ==========' in lines
-        assert ' Subdomain diff: example.com' in lines
-        assert ' Added 2 · Removed 1 · Changed 1 · Unchanged 7' in lines
-        assert ' + Added subdomains (2)' in lines
-        assert ' - Removed subdomains (1)' in lines
-        assert ' ~ Changed subdomains (1)' in lines
-        assert line_with(out, 'api.example.com').endswith('changed fields: http_status, title')
+        lines = capsys.readouterr().out.splitlines()
+        assert ' ========== Subdomain changes ==========' in lines
+        assert ' Comparing two scans of example.com' in lines
+        assert ' 2 new · 1 gone · 1 changed · 7 unchanged' in lines
+        assert ' New subdomains (2)' in lines and ' Subdomains that are gone (1)' in lines and ' Subdomains that changed (1)' in lines
+        assert '       HTTP status: 200 → 503' in lines and '       Page title: API → (none)' in lines
+
+    def test_lists_and_yes_no_are_readable(self, capsys):
+        """回归:以前直接打印 Python 的 ['1.1.1.1'] 和 True / None。"""
+        gt.print_subdomain_diff({'domain': 'example.com', 'changed': [{'host': 'a.example.com', 'changes': {
+            'a': {'before': ['2.2.2.2', '1.1.1.1'], 'after': []}, 'alive': {'before': True, 'after': False}}}]})
+        assert block(capsys.readouterr().out, '有变化的子域名')[2:] == ['       IPv4: 1.1.1.1, 2.2.2.2 → （无）', '       是否在用: 是 → 否']
+
+    def test_names_in_use_come_first(self, capsys):
+        gt.print_subdomain_diff({'domain': 'example.com', 'added': [
+            {'host': 'a.example.com', 'alive': False}, {'host': 'b.example.com', 'alive': True, 'a': ['1.1.1.1']}]})
+        assert block(capsys.readouterr().out, '新增的子域名')[1:] == ['   + b.example.com  1.1.1.1', '   + a.example.com  -']
+
+    def test_warns_when_a_source_did_not_answer(self, capsys):
+        """数据源挂了会让一批子域名「消失」—— 不说明的话,看着像对方真的下线了。"""
+        old = {'domain': 'example.com', 'subdomains': [{'host': 'a.example.com'}], '_stats': {'errors': {}}}
+        new = {'domain': 'example.com', 'subdomains': [], '_stats': {'errors': {'crtsh': 'network', 'otx': 'rate_limited'}}}
+        gt.print_subdomain_diff(gt.diff_subdomain_results(old, new))
+        warnings = [line for line in capsys.readouterr().out.splitlines() if '⚠' in line]
+        assert warnings == [' ⚠ 晚一次扫描时 crt.sh, AlienVault OTX 没有回答，有些「消失」的可能还在']
+        gt.print_subdomain_diff(gt.diff_subdomain_results(new, old))
+        assert ' ⚠ 早一次扫描时 crt.sh, AlienVault OTX 没有回答，有些「新增」的可能本来就在' in capsys.readouterr().out.splitlines()
 
     @pytest.mark.parametrize('lang, expected', [
-        ('zh', ' 无变化 — 两次扫描完全一致'),
-        ('en', ' No changes detected — both scans are identical'),
+        ('zh', ' 两次扫描的结果完全一样'),
+        ('en', ' Nothing changed between the two scans'),
     ])
     def test_no_changes(self, capsys, lang, expected):
         gt.set_lang(lang)
@@ -903,8 +914,8 @@ class TestPrintSubdomainDiff:
                                  'removed': [{'host': 'y.example.com', 'a': None, 'aaaa': None}],
                                  '_stats': {'added': 1, 'removed': 1}})
         out = capsys.readouterr().out
-        assert line_with(out, 'x.example.com') == f"   + {col('x.example.com', 45)} {col('-', 20)} "
-        assert line_with(out, 'y.example.com') == f"   - {col('y.example.com', 45)} {col('-', 20)}"
+        assert line_with(out, 'x.example.com') == '   + x.example.com  -'
+        assert line_with(out, 'y.example.com') == '   - y.example.com  -'
 
     def test_error_prints_only_the_message(self, capsys):
         gt.print_subdomain_diff({'_error': '输入无效', 'added': [{'host': 'x.example.com'}]})
@@ -1196,21 +1207,21 @@ class TestPrintHistory:
         assert ' ========== 最近查询 ==========' in lines
         # 命令列按最长的命令名(domain-emails,13 个字符)对齐
         assert [line for line in lines if line.startswith('  2026')] == [
-            '  2026-11-27T10:00:00+0800  user           alice  [3/100]',
-            '  2026-11-27T10:00:01+0800  ip             8.8.8.8  [✓]',
-            '  2026-11-27T10:00:02+0800  phone          +1  [✗]',
-            '  2026-11-27T10:00:03+0800  email          a@example.com  [mx✓]',
-            '  2026-11-27T10:00:04+0800  email          b@example.com  [mx✗]',
-            '  2026-11-27T10:00:05+0800  subdomain      example.com  [4/9, ⚠wildcard]',
-            '  2026-11-27T10:00:06+0800  subdomain      example.org  [0/2]',
-            '  2026-11-27T10:00:07+0800  domain-emails  example.com',
-            '  2026-11-27T10:00:08+0800  whois          a.com,b.com',
+            '  2026-11-27 10:00:00  user           alice          100 个平台命中 3 个',
+            '  2026-11-27 10:00:01  ip             8.8.8.8        成功',
+            '  2026-11-27 10:00:02  phone          +1             号码无效',
+            '  2026-11-27 10:00:03  email          a@example.com  能收信',
+            '  2026-11-27 10:00:04  email          b@example.com  收不了信',
+            '  2026-11-27 10:00:05  subdomain      example.com    9 个子域名，4 个在用 · 通配符 DNS',
+            '  2026-11-27 10:00:06  subdomain      example.org    2 个子域名，0 个在用',
+            '  2026-11-27 10:00:07  domain-emails  example.com    5 个邮箱',
+            '  2026-11-27 10:00:08  whois          a.com,b.com',
         ]
 
     def test_header_follows_language(self, capsys):
         gt.set_lang('en')
         gt.print_history(self.ENTRIES[:1])
-        assert ' ========== Recent Queries ==========' in capsys.readouterr().out.splitlines()
+        assert ' ========== Recent queries ==========' in capsys.readouterr().out.splitlines()
 
     @pytest.mark.parametrize('lang, expected', [
         ('zh', ' （暂无历史 —— 先跑一次查询试试）'),
@@ -1225,7 +1236,7 @@ class TestPrintHistory:
         gt.print_history([{'query': 'orphan'}, {'cmd': 'user', 'query': 'bob', 'found': 2}])
         lines = capsys.readouterr().out.splitlines()
         assert '  ?  ?     orphan' in lines
-        assert '  ?  user  bob  [2/?]' in lines
+        assert '  ?  user  bob     命中 2 个' in lines
 
     @pytest.mark.parametrize('bad_line', ['{"ts": "t", "cmd": null, "query": "q"}', '123'])
     def test_history_command_survives_a_malformed_line(self, capsys, bad_line):
@@ -2372,14 +2383,14 @@ class TestRunCliHumanOutput:
         gt.append_history('ip', '1.1.1.1', {'ok': False})
 
         def rows():
-            return [line.split()[1:] for line in capsys.readouterr().out.splitlines() if line.startswith('  20')]
+            return [line.split()[2:] for line in capsys.readouterr().out.splitlines() if line.startswith('  20')]
 
         assert gt.run_cli(cli('history')) == 0
-        assert rows() == [['ip', '8.8.8.8', '[✓]'], ['user', 'alice', '[2/10]'], ['ip', '1.1.1.1', '[✗]']]
+        assert rows() == [['ip', '8.8.8.8', '成功'], ['user', 'alice', '10', '个平台命中', '2', '个'], ['ip', '1.1.1.1', '失败']]
         assert gt.run_cli(cli('history', '--search', 'ALICE')) == 0
-        assert rows() == [['user', 'alice', '[2/10]']]
+        assert rows() == [['user', 'alice', '10', '个平台命中', '2', '个']]
         assert gt.run_cli(cli('history', '--limit', '1')) == 0
-        assert rows() == [['ip', '1.1.1.1', '[✗]']]
+        assert rows() == [['ip', '1.1.1.1', '失败']]
         assert len(gt.read_history()) == 3      # 看历史本身不写历史
 
     def test_query_then_history_round_trip(self, fake, capsys, platforms):
@@ -2387,7 +2398,7 @@ class TestRunCliHumanOutput:
         gt.run_cli(cli('user', 'alice'))
         capsys.readouterr()
         gt.run_cli(cli('history'))
-        assert line_with(capsys.readouterr().out, 'alice').endswith('user  alice  [3/9]')
+        assert line_with(capsys.readouterr().out, 'alice').endswith('user  alice  9 个平台命中 3 个')
 
     # ---- diff ----
     def write_scan(self, path, hosts):
@@ -2406,10 +2417,10 @@ class TestRunCliHumanOutput:
         assert gt.run_cli(cli('diff', old, new)) == 0
         out = capsys.readouterr().out
         lines = out.splitlines()
-        assert ' 新增 1 个 · 消失 1 个 · 变更 1 个 · 不变 1 个' in lines
-        assert f"   + {col('new.example.com', 45)} {col('3.3.3.3', 20)} HTTP 200" in lines
-        assert f"   - {col('gone.example.com', 45)} {col('2.2.2.2', 20)}" in lines
-        assert '     http_status: 200 → 503' in lines
+        assert ' 新增 1 个 · 消失 1 个 · 有变化 1 个 · 没变 1 个' in lines
+        assert f"   + {col('new.example.com', 16)}  {col('3.3.3.3', 20)}  HTTP 200" in lines
+        assert '   - gone.example.com  2.2.2.2' in lines
+        assert '       HTTP 状态: 200 → 503' in lines
         assert 'same.example.com' not in out
         assert gt.read_history() == []          # diff 不写历史
 
@@ -2426,7 +2437,7 @@ class TestRunCliHumanOutput:
     def test_diff_identical_scans(self, tmp_path, capsys):
         scan = self.write_scan(tmp_path / 'scan.json', [{'host': 'a.example.com', 'alive': True}])
         assert gt.run_cli(cli('diff', scan, scan)) == 0
-        assert ' 无变化 — 两次扫描完全一致' in capsys.readouterr().out.splitlines()
+        assert ' 两次扫描的结果完全一样' in capsys.readouterr().out.splitlines()
 
     @pytest.mark.parametrize('missing', ['old', 'new'])
     def test_diff_unreadable_file_exits_2(self, tmp_path, capsys, missing):
@@ -2446,13 +2457,20 @@ class TestRunCliHumanOutput:
         assert gt.run_cli(cli('diff', good, str(broken))) == 2
         assert capsys.readouterr().err.startswith(f'Failed to load JSON: {broken}: ')
 
+    def test_diff_of_another_report_is_refused(self, tmp_path, capsys):
+        """回归:拿 WHOIS 报告来对比,以前回答「两次扫描完全一致」。"""
+        other = tmp_path / 'whois.json'
+        other.write_text('{"domain": "example.com", "registrar": "Gandi"}', encoding='utf-8')
+        assert gt.run_cli(cli('diff', str(other), str(other))) == 2
+        assert '不是子域名报告' in capsys.readouterr().err
+
     def test_diff_wrong_shape_exits_2(self, tmp_path, capsys):
         good = self.write_scan(tmp_path / 'good.json', [])
         a_list = tmp_path / 'list.json'
         a_list.write_text('[1, 2, 3]', encoding='utf-8')
         assert gt.run_cli(cli('diff', str(a_list), good)) == 2
         captured = capsys.readouterr()
-        assert captured.err == '输入无效 — 两份文件必须是 enumerate_subdomains() 的 JSON 输出\n'
+        assert captured.err == '这两个文件不是子域名报告。先这样保存：spyeyes subdomain example.com --save scan.json\n'
         assert captured.out == ''
 
     # ---- investigate ----

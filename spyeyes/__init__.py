@@ -477,7 +477,22 @@ TRANSLATIONS: dict = {
         'section.mx':           'MX Records',
         'section.email':        'Email Validity',
         'section.subdomain':    'Subdomain Enumeration',
-        'section.history':      'Recent Queries',
+        'section.history': 'Recent queries',
+        'history.time': 'Time',
+        'history.command': 'Command',
+        'history.query': 'Query',
+        'history.result': 'Result',
+        'history.entries': '{n} entries',
+        'history.ok': 'ok',
+        'history.failed': 'failed',
+        'history.bad_number': 'invalid number',
+        'history.found': '{found} of {scanned} sites',
+        'history.variations': '{n} variations',
+        'history.mail_ok': 'accepts mail',
+        'history.mail_no': 'cannot receive mail',
+        'history.alive': '{total} subdomains, {alive} in use',
+        'history.wildcard': 'wildcard DNS',
+        'history.emails': '{n} addresses',
         # IP fields
         'field.target_ip':      'Target IP',
         'field.country':        'Country',
@@ -602,14 +617,14 @@ TRANSLATIONS: dict = {
         'recursive.found_new':        'found {n} new candidates so far',
         'recursive.candidates_found': 'Extracted {n} new usernames: {names}',
         # v1.5.0 — Subdomain diff
-        'diff.title':                 'Subdomain diff: {domain}',
-        'diff.summary':               'Added {added} · Removed {removed} · Changed {changed} · Unchanged {unchanged}',
-        'diff.section_added':         '+ Added subdomains ({n})',
-        'diff.section_removed':       '- Removed subdomains ({n})',
-        'diff.section_changed':       '~ Changed subdomains ({n})',
-        'diff.no_changes':            'No changes detected — both scans are identical',
+        'diff.title': 'Comparing two scans of {domain}',
+        'diff.summary': '{added} new · {removed} gone · {changed} changed · {unchanged} unchanged',
+        'diff.section_added': 'New subdomains',
+        'diff.section_removed': 'Subdomains that are gone',
+        'diff.section_changed': 'Subdomains that changed',
+        'diff.no_changes': 'Nothing changed between the two scans',
         'diff.err_load':              'Failed to load JSON: {path}',
-        'diff.err_invalid':           'Invalid input — both files must be enumerate_subdomains() JSON output',
+        'diff.err_invalid': 'These are not two subdomain reports. Save them with: spyeyes subdomain example.com --save scan.json',
         'subdomain.stage_passive': 'Step 1/4: asking public sources …',
         'subdomain.stage_wildcard': 'Step 2/4: checking whether made-up names resolve too (wildcard DNS) …',
         'subdomain.stage_dns': 'Step 3/4: resolving {n} names …',
@@ -921,8 +936,16 @@ TRANSLATIONS: dict = {
         'demails.tag_verified':       '✓ verified',
         'demails.targets_capped':     'Page budget reached: {skipped} more subdomain(s) not crawled (raise --max-pages to include them)',
         'demails.robots_blocked':     'robots.txt disallows crawling this site, so no pages were fetched (--ignore-robots overrides)',
-        'section.diff':               'Subdomain Diff',
-        'diff.changed_fields':        'changed fields',
+        'section.diff': 'Subdomain changes',
+        'diff.field_alive': 'In use',
+        'diff.field_a': 'IPv4',
+        'diff.field_aaaa': 'IPv6',
+        'diff.field_cname': 'CNAME',
+        'diff.field_http_status': 'HTTP status',
+        'diff.field_title': 'Page title',
+        'diff.nothing': '(none)',
+        'diff.old_incomplete': 'In the earlier scan these sources did not answer: {names}. Some "new" subdomains may have existed already.',
+        'diff.new_incomplete': 'In the later scan these sources did not answer: {names}. Some "gone" subdomains may still exist.',
         'batch.header':               '== Batch scanning {n} domains ==',
         'batch.progress':             '[{idx}/{total}] Scanning {domain}',
         'batch.interrupted':          'Interrupted by user — {done}/{total} completed',
@@ -989,7 +1012,22 @@ TRANSLATIONS: dict = {
         'section.mx':           'MX 记录',
         'section.email':        '邮箱有效性',
         'section.subdomain':    '子域名枚举',
-        'section.history':      '最近查询',
+        'section.history': '最近查询',
+        'history.time': '时间',
+        'history.command': '命令',
+        'history.query': '查询内容',
+        'history.result': '结果',
+        'history.entries': '{n} 条',
+        'history.ok': '成功',
+        'history.failed': '失败',
+        'history.bad_number': '号码无效',
+        'history.found': '{scanned} 个平台命中 {found} 个',
+        'history.variations': '{n} 个变形',
+        'history.mail_ok': '能收信',
+        'history.mail_no': '收不了信',
+        'history.alive': '{total} 个子域名，{alive} 个在用',
+        'history.wildcard': '通配符 DNS',
+        'history.emails': '{n} 个邮箱',
         'field.target_ip':      '目标 IP',
         'field.country':        '国家',
         'field.city':           '城市',
@@ -1107,14 +1145,14 @@ TRANSLATIONS: dict = {
         'recursive.found_new':        '当前已发现 {n} 个新候选',
         'recursive.candidates_found': '抽出 {n} 个新用户名：{names}',
         # v1.5.0 — 子域名 diff
-        'diff.title':                 '子域名 diff:{domain}',
-        'diff.summary':               '新增 {added} 个 · 消失 {removed} 个 · 变更 {changed} 个 · 不变 {unchanged} 个',
-        'diff.section_added':         '+ 新增子域 ({n} 个)',
-        'diff.section_removed':       '- 消失子域 ({n} 个)',
-        'diff.section_changed':       '~ 变更子域 ({n} 个)',
-        'diff.no_changes':            '无变化 — 两次扫描完全一致',
+        'diff.title': '对比 {domain} 的两次扫描',
+        'diff.summary': '新增 {added} 个 · 消失 {removed} 个 · 有变化 {changed} 个 · 没变 {unchanged} 个',
+        'diff.section_added': '新增的子域名',
+        'diff.section_removed': '消失的子域名',
+        'diff.section_changed': '有变化的子域名',
+        'diff.no_changes': '两次扫描的结果完全一样',
         'diff.err_load':              '加载 JSON 失败:{path}',
-        'diff.err_invalid':           '输入无效 — 两份文件必须是 enumerate_subdomains() 的 JSON 输出',
+        'diff.err_invalid': '这两个文件不是子域名报告。先这样保存：spyeyes subdomain example.com --save scan.json',
         'subdomain.stage_passive': '第 1/4 步：查询公开数据源 …',
         'subdomain.stage_wildcard': '第 2/4 步：检查是不是随便什么名字都能解析（通配符 DNS）…',
         'subdomain.stage_dns': '第 3/4 步：逐个解析 {n} 个名字 …',
@@ -1424,8 +1462,16 @@ TRANSLATIONS: dict = {
         'demails.tag_verified':       '✓ 已验证',
         'demails.targets_capped':     '页数预算已用完:另有 {skipped} 个子域未爬(调大 --max-pages 可纳入)',
         'demails.robots_blocked':     '该站的 robots.txt 禁止爬取,所以一页都没抓(可加 --ignore-robots 忽略)',
-        'section.diff':               '子域名 Diff',
-        'diff.changed_fields':        '变更字段',
+        'section.diff': '子域名变化',
+        'diff.field_alive': '是否在用',
+        'diff.field_a': 'IPv4',
+        'diff.field_aaaa': 'IPv6',
+        'diff.field_cname': 'CNAME',
+        'diff.field_http_status': 'HTTP 状态',
+        'diff.field_title': '页面标题',
+        'diff.nothing': '（无）',
+        'diff.old_incomplete': '早一次扫描时 {names} 没有回答，有些「新增」的可能本来就在',
+        'diff.new_incomplete': '晚一次扫描时 {names} 没有回答，有些「消失」的可能还在',
         'batch.header':               '== 批量扫描 {n} 个域名 ==',
         'batch.progress':             '[{idx}/{total}] 扫描 {domain}',
         'batch.interrupted':          '用户中断 — 已完成 {done}/{total}',
@@ -4951,6 +4997,9 @@ def _filter_alive_only(data: dict) -> dict:
                           'wildcard_suspect': wildcard}}
 
 
+_DIFF_FIELDS = ('alive', 'a', 'aaaa', 'cname', 'http_status', 'title')
+
+
 def diff_subdomain_results(old: dict, new: dict) -> dict:
     """对比两次子域扫描结果。返回 added/removed/changed 三组 + 元数据。
 
@@ -4961,7 +5010,8 @@ def diff_subdomain_results(old: dict, new: dict) -> dict:
 
     每个 changed 条目含具体变化字段,便于报告生成器突出显示。
     """
-    if not isinstance(old, dict) or not isinstance(new, dict):
+    # 别的命令的报告也是 JSON 对象:不看有没有子域名列表的话,会得出「两次完全一样」
+    if not all(isinstance(scan, dict) and isinstance(scan.get('subdomains'), list) for scan in (old, new)):
         return {'_error': 'invalid input — both must be enumerate_subdomains() output'}
     old_subs = old.get('subdomains') or []
     new_subs = new.get('subdomains') or []
@@ -4988,12 +5038,11 @@ def diff_subdomain_results(old: dict, new: dict) -> dict:
     unchanged_count = 0
     # 对两边都有的 host,逐字段比较
     common_hosts = sorted(set(old_map) & set(new_map))
-    tracked_fields = ('alive', 'a', 'aaaa', 'cname', 'http_status', 'title')
     for host in common_hosts:
         before = old_map[host]
         after = new_map[host]
         diffs: dict = {}
-        for f in tracked_fields:
+        for f in _DIFF_FIELDS:
             b_val = before.get(f)
             a_val = after.get(f)
             # 列表比较前先归一化(顺序无关)
@@ -5004,8 +5053,8 @@ def diff_subdomain_results(old: dict, new: dict) -> dict:
                 diffs[f] = {'before': b_val, 'after': a_val}
         if diffs:
             changed.append({'host': host, 'changes': diffs,
-                            'before': {f: before.get(f) for f in tracked_fields},
-                            'after': {f: after.get(f) for f in tracked_fields}})
+                            'before': {f: before.get(f) for f in _DIFF_FIELDS},
+                            'after': {f: after.get(f) for f in _DIFF_FIELDS}})
         else:
             unchanged_count += 1
 
@@ -5021,6 +5070,9 @@ def diff_subdomain_results(old: dict, new: dict) -> dict:
             'unchanged': unchanged_count,
             'total_old': len(old_subs),
             'total_new': len(new_subs),
+            # 哪次扫描有数据源没回答:「消失」的子域名可能只是那次没查到
+            'unanswered_old': sorted((old.get('_stats') or {}).get('errors') or {}),
+            'unanswered_new': sorted((new.get('_stats') or {}).get('errors') or {}),
         },
     }
 
@@ -6957,48 +7009,61 @@ def print_domain_emails(data: dict) -> None:
         print()
 
 
+def _diff_value(value: Any) -> str:
+    """变化前后的值:列表写成逗号分隔,没有就写「(无)」。"""
+    if isinstance(value, bool):
+        return t('report.yes') if value else t('report.no')
+    if isinstance(value, list):
+        value = ', '.join(sorted(map(str, value)))
+    return t('diff.nothing') if value in (None, '') else str(value)
+
+
+def _diff_warnings(data: dict) -> list[str]:
+    stats = data.get('_stats') or {}
+    return [t(f'diff.{which}_incomplete', names=', '.join(map(_source_name, stats[f'unanswered_{which}'])))
+            for which in ('old', 'new') if stats.get(f'unanswered_{which}')]
+
+
+def _diff_changes(entry: dict) -> list[tuple[str, str, str]]:
+    """一个子域名的变化:[(字段名, 之前, 现在)]。"""
+    return [(t(f'diff.field_{key}') if key in _DIFF_FIELDS else str(key), _diff_value(change.get('before')), _diff_value(change.get('after')))
+            for key, change in (entry.get('changes') or {}).items() if isinstance(change, dict)]
+
+
 def print_subdomain_diff(data: dict) -> None:
-    """v1.5.0:终端打印 Diff 结果。三组分块 + 颜色编码:绿=新增,红=消失,黄=变更。"""
+    """终端打印两次子域名扫描的差别:新增(绿)→ 消失(红)→ 有变化(黄),每组里在用的排前面。"""
     if isinstance(data, dict) and data.get('_error'):
         print(f"\n {Color.Re}{data['_error']}{Color.Reset}\n")
         return
     _print_section_header('section.diff')
     print()
-    domain = data.get('domain', '')
-    stats = data.get('_stats', {}) or {}
-    print(f" {Color.Wh}{t('diff.title', domain=domain)}{Color.Reset}")
-    print(f" {Color.Wh}{t('diff.summary', added=stats.get('added', 0), removed=stats.get('removed', 0), changed=stats.get('changed', 0), unchanged=stats.get('unchanged', 0))}{Color.Reset}")
+    stats = data.get('_stats') or {}
+    print(f" {Color.Wh}{t('diff.title', domain=data.get('domain', ''))}{Color.Reset}")
+    print(f" {Color.Wh}{t('diff.summary', **{k: stats.get(k, 0) for k in ('added', 'removed', 'changed', 'unchanged')})}{Color.Reset}")
+    for line in _diff_warnings(data):
+        print(f" {Color.Ye}⚠ {line}{Color.Reset}")
     print()
-    added = data.get('added') or []
-    removed = data.get('removed') or []
-    changed = data.get('changed') or []
-    if added:
-        print(f" {Color.Gr}{t('diff.section_added', n=len(added))}{Color.Reset}")
-        for s in added:
-            ip = (s.get('a') or s.get('aaaa') or [None])[0]
-            status = s.get('http_status')
-            status_str = f"HTTP {status}" if status else ''
-            print(f"   {Color.Gr}+ {s.get('host', ''):45} {Color.Wh}{(ip or '-'):20} {Color.Cy}{status_str}{Color.Reset}")
-        print()
-    if removed:
-        print(f" {Color.Re}{t('diff.section_removed', n=len(removed))}{Color.Reset}")
-        for s in removed:
-            ip = (s.get('a') or s.get('aaaa') or [None])[0]
-            print(f"   {Color.Re}- {s.get('host', ''):45} {Color.Wh}{(ip or '-'):20}{Color.Reset}")
+    groups = {key: sorted(_dict_items(data.get(key)), key=lambda s: not s.get('alive')) for key in ('added', 'removed')}
+    changed = _dict_items(data.get('changed'))
+    width = max((len(str(s.get('host') or '')) for s in groups['added'] + groups['removed']), default=0)
+    for key, color, sign in (('added', Color.Gr, '+'), ('removed', Color.Re, '-')):
+        if not groups[key]:
+            continue
+        print(f" {color}{t(f'diff.section_{key}')} ({len(groups[key])}){Color.Reset}")
+        for s in groups[key]:
+            status = f"HTTP {s['http_status']}" if s.get('http_status') else ''
+            address = _short_ips(s) if s.get('a') or s.get('aaaa') or s.get('cname') else '-'
+            print(f"   {color}{sign} {str(s.get('host') or ''):{width}}  {Color.Wh}{address:20}  {Color.Cy}{status}".rstrip()
+                  + Color.Reset)
         print()
     if changed:
-        print(f" {Color.Ye}{t('diff.section_changed', n=len(changed))}{Color.Reset}")
+        print(f" {Color.Ye}{t('diff.section_changed')} ({len(changed)}){Color.Reset}")
         for c in changed:
-            host = c.get('host', '')
-            chg = c.get('changes', {})
-            fields = ', '.join(chg.keys())
-            print(f"   {Color.Ye}~ {host:45} {Color.Wh}{t('diff.changed_fields')}: {Color.Mage}{fields}{Color.Reset}")
-            for field, vals in chg.items():
-                b = vals.get('before')
-                a = vals.get('after')
-                print(f"     {Color.Bl}{field}{Color.Reset}: {Color.Re}{b}{Color.Reset} → {Color.Gr}{a}{Color.Reset}")
+            print(f"   {Color.Ye}~ {c.get('host', '')}{Color.Reset}")
+            for field, before, after in _diff_changes(c):
+                print(f"       {Color.Bl}{field}{Color.Reset}: {before} → {Color.Gr}{after}{Color.Reset}")
         print()
-    if not added and not removed and not changed:
+    if not any(groups.values()) and not changed:
         print(f" {Color.Gr}{t('diff.no_changes')}{Color.Reset}\n")
 
 
@@ -8170,20 +8235,20 @@ def _permute_scan_blocks(data: dict) -> list:
 
 
 def _diff_blocks(data: dict) -> list:
-    out: list = []
+    out: list = [_Para(line, 'warn') for line in _diff_warnings(data)]
     for key in ('added', 'removed'):
-        subs = _dict_items(data.get(key))
+        subs = sorted(_dict_items(data.get(key)), key=lambda s: not s.get('alive'))
         if subs:
-            out += [_Heading(t(f'diff.section_{key}', n=len(subs))), _subdomain_table(subs)]
-    rows = [[_Cell(str(c.get('host') or '')), _Cell(str(field)), _Cell(_report_value(change.get('before'))),
-             _Cell(_report_value(change.get('after')))]
-            for c in _dict_items(data.get('changed')) for field, change in (c.get('changes') or {}).items()
-            if isinstance(change, dict)]
-    if rows:
-        out += [_Heading(t('diff.section_changed', n=len(data['changed']))),
+            out += [_Heading(t(f'diff.section_{key}'), note=str(len(subs))), _subdomain_table(subs)]
+    changed = _dict_items(data.get('changed'))
+    if changed:
+        rows = [[_Cell(str(c.get('host') or '')), *map(_Cell, change)] for c in changed for change in _diff_changes(c)]
+        out += [_Heading(t('diff.section_changed'), note=str(len(changed))),
                 _TableBlock([t('subdomain.col_host'), t('report.field'), t('report.before'), t('report.after')], rows,
                             (30, 14, 28, 28))]
-    return out or [_Para(t('diff.no_changes'))]
+    if not any(data.get(key) for key in ('added', 'removed', 'changed')):
+        out.append(_Para(t('diff.no_changes')))
+    return out
 
 
 def _investigate_blocks(data: dict) -> list:
@@ -8288,11 +8353,39 @@ def _email_blocks(data: dict) -> list:
     return out
 
 
-def _records_table(items: list) -> _TableBlock:
-    """对象列表(查询历史)→ 表格,列是出现过的全部 key。"""
-    cols = list(dict.fromkeys(k for item in items for k in item))
-    return _TableBlock([str(c) for c in cols], [[_Cell(_report_value(item.get(c))) for c in cols] for item in items],
-                       (1,) * len(cols))
+def _history_result(entry: dict) -> str:
+    """一条历史记录的结果,一句话。没记的就不写。"""
+    parts = []
+    if entry.get('ok') is not None:
+        parts.append(t('history.ok' if entry['ok'] else 'history.bad_number' if entry.get('cmd') == 'phone' else 'history.failed'))
+    if entry.get('variations'):
+        parts.append(t('history.variations', n=entry['variations']))
+    if entry.get('found') is not None:
+        parts.append(t('history.found', found=entry['found'], scanned=entry['scanned']) if entry.get('scanned')
+                     else t('msg.hits', n=entry['found']))
+    if entry.get('mx_valid') is not None:
+        parts.append(t('history.mail_ok' if entry['mx_valid'] else 'history.mail_no'))
+    if entry.get('total') is not None:
+        parts.append(t('history.alive', total=entry['total'], alive=entry['alive']) if entry.get('alive') is not None
+                     else t('history.emails', n=entry['total']))
+    if entry.get('wildcard'):
+        parts.append(t('history.wildcard'))
+    if entry.get('tasks_failed'):
+        parts.append(t('investigate.tasks_failed', n=entry['tasks_failed']))
+    if entry.get('elapsed'):
+        parts.append(t('investigate.took', n=round(entry['elapsed'])))
+    return ' · '.join(parts)
+
+
+def _history_row(entry: dict) -> list[str]:
+    """历史记录 → [时间, 命令, 查询内容, 结果],终端和报告共用。字段可能缺失或是 null(手工改过的文件)。"""
+    return [str(entry.get('ts') or '?')[:19].replace('T', ' '), str(entry.get('cmd') or '?'),
+            str(entry.get('query') or ''), _history_result(entry)]
+
+
+def _history_table(entries: list) -> _TableBlock:
+    return _TableBlock([t(f'history.{col}') for col in ('time', 'command', 'query', 'result')],
+                       [[_Cell(text) for text in _history_row(e)] for e in entries], (22, 16, 32, 30))
 
 
 def _is_batch(cmd: str, data: Any) -> bool:
@@ -8308,7 +8401,7 @@ def _report_doc(prefix: str, data: Any) -> _Report:
     if not isinstance(data, dict):
         items = _dict_items(data)
         if items and isinstance(data, list) and len(items) == len(data):
-            return _Report(kind, subject, '', [_records_table(items)])
+            return _Report(kind, t('history.entries', n=len(items)), '', [_history_table(items)])
         return _Report(kind, subject, '', [_Para(json.dumps(data, ensure_ascii=False, indent=2, default=str))])
     stats = data.get('_stats') if isinstance(data.get('_stats'), dict) else {}
     assert stats is not None
@@ -10867,27 +10960,12 @@ def print_history(entries: list) -> None:
     if not entries:
         print(f" {Color.Ye}{t('msg.no_history')}{Color.Reset}")
         return
-    # 命令列宽按实际最长命令名对齐(domain-emails / investigate 超过旧的固定宽度 7)
-    # 字段值可能是 null(手工编辑 / 第三方写入):`or` 兜底,否则 None 带宽度格式化会抛 TypeError
-    cmd_width = max((len(str(e.get('cmd') or '?')) for e in entries), default=7)
-    for e in entries:
-        ts = e.get('ts') or '?'
-        cmd = str(e.get('cmd') or '?')
-        query = e.get('query') or ''
-        extras = []
-        if 'found' in e:
-            extras.append(f"{e['found']}/{e.get('scanned', '?')}")
-        if 'ok' in e:
-            extras.append('✓' if e['ok'] else '✗')
-        if 'mx_valid' in e:
-            extras.append('mx✓' if e['mx_valid'] else 'mx✗')
-        # v1.3.0: subdomain 命令的 alive/total 显示 + wildcard 警告
-        if 'alive' in e and 'total' in e:
-            extras.append(f"{e['alive']}/{e['total']}")
-            if e.get('wildcard'):
-                extras.append('⚠wildcard')
-        extra_str = f"  [{Color.Cy}{', '.join(str(x) for x in extras)}{Color.Reset}]" if extras else ''
-        print(f"  {Color.Bl}{ts}{Color.Reset}  {Color.Wh}{cmd:{cmd_width}}{Color.Reset}  {Color.Gr}{query}{Color.Reset}{extra_str}")
+    rows = [_history_row(e) for e in entries]
+    widths = [max(display_width(row[i]) for row in rows) for i in range(3)]
+    colors = (Color.Bl, Color.Wh, Color.Gr)
+    for row in rows:
+        cells = [f'{color}{_pad(text, width)}{Color.Reset}' for color, text, width in zip(colors, row, widths)]
+        print(f"  {'  '.join(cells)}  {Color.Cy}{row[3]}{Color.Reset}".rstrip())
 
 
 def resolve_language(args: argparse.Namespace) -> str:
