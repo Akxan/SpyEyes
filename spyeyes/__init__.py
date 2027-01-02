@@ -1017,7 +1017,7 @@ TRANSLATIONS: dict = {
         'history.command': '命令',
         'history.query': '查询内容',
         'history.result': '结果',
-        'history.entries': '{n} 条',
+        'history.entries': '{n} 条记录',
         'history.ok': '成功',
         'history.failed': '失败',
         'history.bad_number': '号码无效',
@@ -7969,12 +7969,18 @@ def _whois_overview(data: dict) -> list:
     return out
 
 
+def _place_text(info: dict) -> str:
+    """国家和城市,按界面语言的习惯写:「美国 San Francisco」/ "San Francisco, United States"。"""
+    country, city = str(info.get('country') or ''), str(info.get('city') or '')
+    if get_lang() == 'zh':
+        return f"{country_zh(info.get('country_code'), country)} {city}".strip()
+    return ', '.join(x for x in (city, country) if x)
+
+
 def _servers_block(servers: Any) -> Optional[_TableBlock]:
     rows = [[_Cell(str(s.get('ip') or ''), kind='code'), _Cell(str(s.get('provider') or '')),
              _Cell(f"AS{s['asn']}" if s.get('asn') else ''),
-             _Cell(' '.join(x for x in (localized_country(s.get('country_code'), s.get('country') or '')
-                                        if s.get('country') else '', s.get('city') or '') if x))]
-            for s in _dict_items(servers)]
+             _Cell(_place_text(s))] for s in _dict_items(servers)]
     return _TableBlock([t('subdomain.col_ip'), t('report.provider'), 'ASN', t('report.place')], rows,
                        (26, 36, 12, 26)) if rows else None
 
@@ -8459,9 +8465,7 @@ def _report_doc(prefix: str, data: Any) -> _Report:
         if cmd == 'ip':
             raw = data.get('connection')
             conn: dict = raw if isinstance(raw, dict) else {}
-            place = ' '.join(x for x in (localized_country(data.get('country_code'), data.get('country') or '')
-                                         if data.get('country') else '', data.get('city') or '') if x)
-            facts = [(t('report.place'), place), (t('report.provider'), conn.get('org') or conn.get('isp') or ''),
+            facts = [(t('report.place'), _place_text(data)), (t('report.provider'), conn.get('org') or conn.get('isp') or ''),
                      ('ASN', f"AS{conn['asn']}" if conn.get('asn') else '')]
             if all(value for _, value in facts):
                 blocks.insert(0, _Facts(facts))

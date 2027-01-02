@@ -702,3 +702,18 @@ class TestPdfFontsAndPaging:
         monkeypatch.setattr(gt, '_PDF_SYSTEM_FONTS', (((str(bad), 0), (str(bad), 0)),))
         assert gt._register_pdf_cjk_font() == 'STSong-Light' and gt._PDF_FONT_BOLD == ''
         assert gt._pdf_para_text('邮箱', bold=True) == '邮箱'
+
+
+class TestPlaceText:
+    """回归:英文报告里写成「United States San Francisco」。"""
+    INFO = {'country_code': 'US', 'country': 'United States', 'city': 'San Francisco'}
+
+    @pytest.mark.parametrize('lang, expected', [('zh', '美国 San Francisco'), ('en', 'San Francisco, United States')])
+    def test_order_follows_the_language(self, lang, expected):
+        gt.set_lang(lang)
+        assert gt._place_text(self.INFO) == expected
+
+    @pytest.mark.parametrize('info, expected', [({'city': 'Nuremberg'}, 'Nuremberg'), ({'country': 'Germany'}, 'Germany'), ({}, '')])
+    def test_missing_parts(self, info, expected):
+        gt.set_lang('en')
+        assert gt._place_text(info) == expected
