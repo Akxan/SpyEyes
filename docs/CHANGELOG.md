@@ -8,6 +8,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
+### Fixed
+- **报告没存成时退出码是 0**:写不进目标路径、或要存 PDF 但没装 `reportlab` 时,只打印一行错误就当成功结束,脚本会以为文件已经写好。现在返回 `2`(查询本身失败仍是 `1`)
+- **没装 `reportlab` 时要等整个扫描跑完才提示存不了 PDF**:现在查询前就检查
+- **安装 `reportlab` 的提示在 Homebrew / 系统 Python 和 pipx 安装里照做会失败**:现在按 SpyEyes 的安装方式给出能直接用的命令
+
 ### Planned
 - 代理支持 (`--proxy http://...` / SOCKS5 / Tor / I2P，借鉴 Maigret)
 - IP / 用户名批量输入(`--batch ips.txt`;子域名已在 v1.5.0 支持 `--batch`)

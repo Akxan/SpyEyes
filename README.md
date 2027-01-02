@@ -9,7 +9,7 @@
 [![CI](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml/badge.svg)](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Akxan/SpyEyes/branch/main/graph/badge.svg)](https://codecov.io/gh/Akxan/SpyEyes)
 [![Version](https://img.shields.io/badge/version-1.9.0-0b7a70.svg)](docs/CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-2033%20passed-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-2043%20passed-success.svg)](tests/)
 [![Platforms](https://img.shields.io/badge/username%20sites-2795-orange.svg)](#commands)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![OS](https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Termux-lightgrey)](#installation)
@@ -268,7 +268,7 @@ The first run asks for a language. After each result you can save it in one or m
 |---|---|
 | `0` | Success |
 | `1` | The query failed, or at least one item of a batch failed |
-| `2` | Wrong arguments or an unreadable file |
+| `2` | Wrong arguments, an unreadable file, or a report that could not be saved |
 
 `upgrade` also returns `2` when it needs a confirmation but has no terminal, and `130` on Ctrl-C.
 
@@ -356,7 +356,7 @@ SpyEyes only queries publicly available sources. Use it on your own assets, in a
 
 ```bash
 pip install -r requirements-dev.txt && pip install -e .
-pytest tests/                                                    # 2,033 tests, no real network access
+pytest tests/                                                    # 2,043 tests, no real network access
 ruff check . && mypy spyeyes tools/build_platforms.py --ignore-missing-imports
 ```
 

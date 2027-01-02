@@ -2819,7 +2819,97 @@ class TestPdfWithoutReportlab:
         monkeypatch.setattr(gt, 'HAS_REPORTLAB', False)
         err = gt._to_pdf('ip_x', {'a': 1}, str(tmp_path / 'r.pdf'))
         assert err is not None
-        assert 'reportlab' in err.lower() or 'pdf' in err.lower()
+        assert 'reportlab' in err
+
+    def _run(self, *argv):
+        return gt.run_cli(gt.build_parser().parse_args(list(argv)))
+
+    def test_checked_before_the_query_runs(self, tmp_path, monkeypatch, capsys):
+        """没装 reportlab 时不能等整个扫描跑完才说存不了,退出码也不能是 0。"""
+        monkeypatch.setattr(gt, 'HAS_REPORTLAB', False)
+        asked = []
+        monkeypatch.setattr(gt, 'track_ip', lambda ip: asked.append(ip) or {'ip': ip})
+        assert self._run('ip', '192.0.2.1', '--save', str(tmp_path / 'r.pdf')) == 2
+        assert asked == []
+        assert 'reportlab' in capsys.readouterr().err
+        assert self._run('ip', '192.0.2.1', '--save', str(tmp_path / 'r.txt')) == 0
+        assert asked == ['192.0.2.1']
+
+    def test_batch_checked_before_the_scan(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(gt, 'HAS_REPORTLAB', False)
+        asked = []
+        monkeypatch.setattr(gt, 'enumerate_subdomains',
+                            lambda d, **kw: asked.append(d) or {'domain': d, 'subdomains': [], '_stats': {}})
+        names = tmp_path / 'd.txt'
+        names.write_text('example.com\n')
+        batch = ['subdomain', '--batch', str(names), '--save', 'r.pdf']
+        assert self._run(*batch, '--batch-save-dir', str(tmp_path / 'out')) == 2
+        assert asked == []
+        # 没给保存目录时 --save 本来就不生效,不该因此拦住扫描
+        assert self._run(*batch) == 0
+        assert asked == ['example.com']
+
+    @pytest.mark.parametrize('mode, managed, user_site, expected', [
+        ('packaged-pipx', False, False, 'pipx inject spyeyes reportlab'),
+        ('packaged-pip', True, False, '/opt/py/bin/python3 -m pip install --break-system-packages reportlab'),
+        ('packaged-pip', False, True, '/opt/py/bin/python3 -m pip install --user reportlab'),
+        ('source', False, False, '/opt/py/bin/python3 -m pip install reportlab'),
+    ])
+    def test_install_command_fits_the_environment(self, monkeypatch, mode, managed, user_site, expected):
+        monkeypatch.setattr(gt, '_detect_install_mode', lambda: mode)
+        monkeypatch.setattr(gt, '_is_externally_managed', lambda: managed)
+        monkeypatch.setattr(gt, '_is_user_site_install', lambda: user_site)
+        monkeypatch.setattr(gt.sys, 'executable', '/opt/py/bin/python3')
+        assert gt._pdf_install_command() == expected
+
+
+class TestSaveFailureExitCode:
+    """报告没存成时退出码是 2:以前是 0,脚本会以为文件已经写好。"""
+
+    @pytest.fixture
+    def blocked(self, tmp_path):
+        """一个写不进去的路径:上级目录的位置已经是一个文件。"""
+        (tmp_path / 'file').write_text('x')
+        return str(tmp_path / 'file' / 'r.json')
+
+    def _run(self, *argv):
+        return gt.run_cli(gt.build_parser().parse_args(list(argv)))
+
+    def test_single_query(self, blocked, tmp_path, monkeypatch):
+        monkeypatch.setattr(gt, 'track_ip', lambda ip: {'ip': ip})
+        assert self._run('ip', '192.0.2.1', '--save', blocked) == 2
+        assert self._run('ip', '192.0.2.1', '--save', str(tmp_path / 'r.json')) == 0
+        assert self._run('ip', '192.0.2.1') == 0
+
+    def test_failed_query_still_returns_1(self, blocked, monkeypatch):
+        monkeypatch.setattr(gt, 'track_ip', lambda ip: {'_error': 'down'})
+        assert self._run('ip', '192.0.2.1', '--save', blocked) == 1
+
+    def test_history_and_diff(self, blocked, tmp_path):
+        assert self._run('history', '--save', blocked) == 2
+        assert self._run('history') == 0
+        scan = tmp_path / 's.json'
+        scan.write_text(json.dumps({'domain': 'example.com', 'subdomains': []}))
+        assert self._run('diff', str(scan), str(scan), '--save', blocked) == 2
+        assert self._run('diff', str(scan), str(scan)) == 0
+
+    def test_batch_reports_one_lost_file(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(gt, 'enumerate_subdomains',
+                            lambda d, **kw: {'domain': d, 'subdomains': [], '_stats': {}})
+        names = tmp_path / 'd.txt'
+        names.write_text('a.example.com\nb.example.com\n')
+        out = tmp_path / 'out'
+        real = gt._to_html
+
+        def disk_full_for_a(prefix, data):
+            if prefix == 'subdomain_a.example.com':
+                raise OSError('disk full')
+            return real(prefix, data)
+
+        monkeypatch.setattr(gt, '_to_html', disk_full_for_a)
+        args = ('subdomain', '--batch', str(names), '--batch-save-dir', str(out))
+        assert self._run(*args) == 2
+        assert (out / 'subdomain_b.example.com.html').is_file()
 
 
 # ====================================================================
@@ -6104,7 +6194,7 @@ class TestLazyHeavyImports:
         monkeypatch.setattr(gt, '_rl_paragraph', None)  # 视为尚未加载
         monkeypatch.setattr(builtins, '__import__', fake_import)
         out = tmp_path / 'r.pdf'
-        assert gt._to_pdf('ip_x', {'a': 1}, str(out)) == gt.t('err.no_pdf')
+        assert gt._to_pdf('ip_x', {'a': 1}, str(out)) == gt.t('err.no_pdf', cmd=gt._pdf_install_command())
         assert not out.exists()
 
 

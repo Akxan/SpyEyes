@@ -7,7 +7,7 @@
 [![CI](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml/badge.svg)](https://github.com/Akxan/SpyEyes/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Akxan/SpyEyes/branch/main/graph/badge.svg)](https://codecov.io/gh/Akxan/SpyEyes)
 [![Version](https://img.shields.io/badge/version-1.9.0-0b7a70.svg)](docs/CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-2033%20passed-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-2043%20passed-success.svg)](tests/)
 [![Platforms](https://img.shields.io/badge/用户名平台-2795-orange.svg)](#命令一览)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![OS](https://img.shields.io/badge/系统-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Termux-lightgrey)](#安装)
@@ -266,7 +266,7 @@ spyeyes                                              # 或 python -m spyeyes
 |---|---|
 | `0` | 成功 |
 | `1` | 查询失败,或批量查询中至少一项失败 |
-| `2` | 参数错误,或文件读不了 |
+| `2` | 参数错误、文件读不了,或报告没能存成 |
 
 `upgrade` 需要确认但没有终端可问时也返回 `2`,按 Ctrl-C 返回 `130`。
 
@@ -350,7 +350,7 @@ SpyEyes 只查询公开的数据源。请用于自己的资产、获得授权的
 
 ```bash
 pip install -r requirements-dev.txt && pip install -e .
-pytest tests/                                                    # 2033 个测试,不会真实联网
+pytest tests/                                                    # 2043 个测试,不会真实联网
 ruff check . && mypy spyeyes tools/build_platforms.py --ignore-missing-imports
 ```
 

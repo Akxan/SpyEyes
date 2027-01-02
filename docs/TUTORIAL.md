@@ -1242,7 +1242,7 @@ spyeyes permute "John Doe" --json | jq -r '.permutations[]'
 **安装可选 PDF 依赖**：
 
 ```bash
-pip install reportlab       # 仅 PDF 需要；其它 7 种零依赖
+pip install reportlab       # 仅 PDF 需要；其它 7 种零依赖。没装时 spyeyes 会显示适合你这台机器的安装命令
 pip install -e ".[pdf]"     # 源码目录内的等价写法（项目尚未发布到 PyPI，暂不能 pip install "spyeyes[pdf]"）
 ```
 

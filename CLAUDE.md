@@ -77,7 +77,7 @@ RDAP/WHOIS/供应商/MX/邮箱 → 子域名枚举 → diff → 域名邮箱枚�
   `default=argparse.SUPPRESS`,读这些属性要 `getattr(args, 'json', False)`
   (`run_cli` 会把 `json` / `save` 归一化)。
 - 退出码:0 成功 · 1 查询失败(顶层 dict 含 `'_error'`,**或**批量 whois/mx/subdomain
-  中任一项失败)· 2 用法 / 文件错误。`upgrade` 另有 130(Ctrl-C)。
+  中任一项失败)· 2 用法 / 文件错误,或报告没存成(`_maybe_save` 返回 False)。`upgrade` 另有 130(Ctrl-C)。
 
 ### 插件式数据源注册表
 两个 dict 让新增 OSINT 数据源只需加一行:

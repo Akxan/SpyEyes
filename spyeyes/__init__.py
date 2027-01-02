@@ -724,7 +724,7 @@ TRANSLATIONS: dict = {
         'err.permute_empty':    'Cannot generate permutations: input is empty',
         'recursive.title':      'Recursive scan summary',
         'msg.recursive_done':   'Recursive scan finished. Total: {total} platforms across {depths} levels.',
-        'err.no_pdf':           'PDF requires reportlab: pip install reportlab  (or pip install -e ".[pdf]" in the repo)',
+        'err.no_pdf':           'PDF reports need reportlab. Install it with: {cmd}',
         'err.pdf_failed':       'PDF generation failed: {e}',
         # Interactive menu prompts (v1.1.0+; numeric 1/2 style for menu consistency)
         'prompt.recursive':     'Recursive scan (extract sub-usernames from hits)?\n   [ 1 ] Yes  [ 2 ] No (default)\n  Choose [1/2, default 2] : ',
@@ -1251,7 +1251,7 @@ TRANSLATIONS: dict = {
         'err.permute_empty':    '无法生成变形：输入为空',
         'recursive.title':      '递归扫描总结',
         'msg.recursive_done':   '递归扫描结束。共 {total} 个平台，{depths} 层。',
-        'err.no_pdf':           'PDF 输出需要 reportlab：pip install reportlab(源码仓库内也可 pip install -e ".[pdf]")',
+        'err.no_pdf':           '导出 PDF 需要 reportlab，安装命令：{cmd}',
         'err.pdf_failed':       'PDF 生成失败：{e}',
         # 交互菜单提示 (v1.1.0+；统一用 1/2 数字选项，与主菜单风格一致)
         'prompt.recursive':     '是否递归扫描（从命中页面提取次级用户名）？\n   [ 1 ] 是   [ 2 ] 否（默认）\n  请选择 [1/2，默认 2] : ',
@@ -7722,7 +7722,7 @@ def handle_choice(choice: int, save_dir: Optional[str] = None) -> None:
         raise ValueError(t('prompt.unknown_option', n=choice))
 
 
-def _maybe_save(target: Optional[str], prefix: str, data: Any) -> None:
+def _maybe_save(target: Optional[str], prefix: str, data: Any) -> bool:
     """保存查询结果。target 可以是：
        - 目录（如 'out/'）：自动生成 <prefix>_<ts>.json
        - 单文件按后缀分发（v1.2.0 起 8 种格式）：
@@ -7730,11 +7730,12 @@ def _maybe_save(target: Optional[str], prefix: str, data: Any) -> None:
        - 单文件无扩展 → JSON
     JSON 输出会自动过滤 _* 私有 key（如 _statuses）保持公开 API 干净。
     所有 IO 错误（PermissionError / OSError）友好提示而非抛 traceback 给用户。
+    返回 False 表示没存成(命令行据此以退出码 2 结束)。
     """
     # 拒绝纯空白 target —— ' '/'\t' 是 truthy，会真创建命名为 ' ' 的文件污染 cwd
     target = (target or '').strip()
     if not target:
-        return
+        return True
     target_lower = target.lower()
     is_md_file = target_lower.endswith('.md')
     is_pdf_file = target_lower.endswith('.pdf')  # v1.1.0
@@ -7771,7 +7772,7 @@ def _maybe_save(target: Optional[str], prefix: str, data: Any) -> None:
                 err = _to_pdf(prefix, data, target)
                 if err:
                     sys.stderr.write(f"\n {Color.Re}[error] {err}{Color.Reset}\n")
-                    return
+                    return False
             elif is_graph_file:
                 with open(target, 'w', encoding='utf-8') as f:
                     f.write(_to_graph_html(prefix, data))
@@ -7791,7 +7792,7 @@ def _maybe_save(target: Optional[str], prefix: str, data: Any) -> None:
                 err = _to_xmind(prefix, data, target)
                 if err:
                     sys.stderr.write(f"\n {Color.Re}[error] {err}{Color.Reset}\n")
-                    return
+                    return False
             else:
                 with open(target, 'w', encoding='utf-8') as f:
                     json.dump(json_data, f, ensure_ascii=False, indent=2, default=str)
@@ -7799,10 +7800,11 @@ def _maybe_save(target: Optional[str], prefix: str, data: Any) -> None:
     except OSError as e:
         # 包含 PermissionError / FileNotFoundError / NotADirectoryError 等
         sys.stderr.write(f"\n {Color.Re}[error] {t('err.save_failed', target=target, err=e)}{Color.Reset}\n")
-        return
+        return False
     # 显示绝对路径，方便用户立刻找到文件（解决"我的文件存哪去了"困惑）
     abs_path = os.path.abspath(path)
     print(f"\n {Color.Cy}{t('msg.saved_to', path=abs_path)}{Color.Reset}")
+    return True
 
 
 def _flatten_value(v: Any, _depth: int = 0) -> str:
@@ -8909,10 +8911,30 @@ def _pdf_render_blocks(blocks: list, styles) -> list:
     return story
 
 
+def _pdf_install_command() -> str:
+    """装 reportlab 的命令,要装进 SpyEyes 所在的环境:只写 `pip install reportlab` 的话,pipx 安装会装错地方,
+    Homebrew / 系统 Python 会直接拒绝。"""
+    if _detect_install_mode() == 'packaged-pipx':
+        return 'pipx inject spyeyes reportlab'
+    python = f'"{sys.executable}"' if ' ' in sys.executable else sys.executable
+    flags = ' --break-system-packages' if _is_externally_managed() else ''
+    if _is_user_site_install():
+        flags += ' --user'
+    return f'{python} -m pip install{flags} reportlab'
+
+
+def _pdf_unavailable(target: Optional[str]) -> bool:
+    """要存 PDF 但没装 reportlab 时报错并返回 True。查询前就检查,免得等完整个扫描才发现存不了。"""
+    if not (target or '').strip().lower().endswith('.pdf') or os.path.isdir(target or '') or HAS_REPORTLAB:
+        return False
+    sys.stderr.write(f"\n {Color.Re}[error] {t('err.no_pdf', cmd=_pdf_install_command())}{Color.Reset}\n")
+    return True
+
+
 def _to_pdf(prefix: str, data: Any, out_path: str) -> Optional[str]:
     """生成 PDF 报告,需要 reportlab(pip install spyeyes[pdf])。返回错误文字,成功时返回 None。"""
     if not HAS_REPORTLAB or not _import_reportlab():
-        return t('err.no_pdf')
+        return t('err.no_pdf', cmd=_pdf_install_command())
     try:
         report = _report_doc(prefix, data)
         # reportlab 自带的 Helvetica / Times 没有中文字形,会画成方框
@@ -10586,7 +10608,7 @@ def _run_subdomain_batch(args: argparse.Namespace) -> int:
     """v1.5.0:批量子域扫描。从 --batch FILE 读 domain 列表,逐个跑独立报告。
     输出:每个 domain 的 _stats 摘要打到 stderr;若 --batch-save-dir 指定,
     每个 domain 单独写报告(扩展名取 --save 的,默认 html);否则只打印进度。
-    退出码:全部成功 0;任一域失败 1(与单域 run_cli 语义一致);参数/文件错误 2。"""
+    退出码:全部成功 0;任一域失败 1(与单域 run_cli 语义一致);参数/文件错误、报告没存成 2。"""
     path = args.batch_file
     save_dir = getattr(args, 'batch_save_dir', None)
     save_ext = 'html'  # 默认 HTML 报告
@@ -10598,6 +10620,8 @@ def _run_subdomain_batch(args: argparse.Namespace) -> int:
         if not save_dir:
             # 之前 --save 在 batch 模式下被静默忽略,用户以为报告写了
             sys.stderr.write(f"{Color.Ye}[warn] {t('batch.save_ignored')}{Color.Reset}\n")
+    if save_dir and _pdf_unavailable(f'x.{save_ext}'):
+        return 2
     try:
         with open(path, 'r', encoding='utf-8') as f:
             raw_lines = f.readlines()
@@ -10621,6 +10645,7 @@ def _run_subdomain_batch(args: argparse.Namespace) -> int:
             return 2
     sys.stderr.write(f"\n {Color.Cy}{t('batch.header', n=len(domains))}{Color.Reset}\n")
     summary: list = []
+    all_saved = True
     probe = not getattr(args, 'no_probe', False)
     for idx, domain in enumerate(domains, 1):
         sys.stderr.write(f"\n {Color.Wh}{t('batch.progress', idx=idx, total=len(domains), domain=domain)}{Color.Reset}\n")
@@ -10651,7 +10676,7 @@ def _run_subdomain_batch(args: argparse.Namespace) -> int:
         if save_dir and isinstance(data, dict) and not data.get('_error'):
             safe_name = re.sub(r'[^a-zA-Z0-9._-]', '_', domain)
             out_path = os.path.join(save_dir, f'subdomain_{safe_name}.{save_ext}')
-            _maybe_save(out_path, f'subdomain_{domain}', data)
+            all_saved = _maybe_save(out_path, f'subdomain_{domain}', data) and all_saved
         # 写历史(批量也记录)
         _record_history('subdomain', argparse.Namespace(domain=domain), data)
     # 总结
@@ -10661,7 +10686,9 @@ def _run_subdomain_batch(args: argparse.Namespace) -> int:
         sys.stderr.write(f"  {marker} {r['domain']:30}  total={r['total']:5}  alive={r['alive']:5}\n")
     if args.json:
         _emit_json({'batch_summary': summary, 'count': len(summary)})
-    return 1 if any(r['error'] for r in summary) else 0
+    if any(r['error'] for r in summary):
+        return 1
+    return 0 if all_saved else 2
 
 
 def run_cli(args: argparse.Namespace) -> int:
@@ -10670,6 +10697,9 @@ def run_cli(args: argparse.Namespace) -> int:
     args.save = getattr(args, 'save', None)
     data: Any = None
     save_prefix = cmd  # 默认；下面各 cmd 会带上 query
+    batch = bool(getattr(args, 'batch_file', None))  # 批量扫描的 --save 只决定格式,自己检查
+    if not batch and _pdf_unavailable(args.save):
+        return 2
     if cmd == 'ip':
         data = track_ip(args.target)
         save_prefix = f'ip_{args.target}'
@@ -10841,9 +10871,7 @@ def run_cli(args: argparse.Namespace) -> int:
         else:
             print_history(entries)
         # `--save` 在 history 子命令也生效（之前早 return 0 静默丢失）
-        if args.save:
-            _maybe_save(args.save, 'history', entries)
-        return 0
+        return 0 if _maybe_save(args.save, 'history', entries) else 2
     elif cmd == 'diff':
         # v1.5.0:对比两次子域扫描 JSON
         try:
@@ -10867,9 +10895,7 @@ def run_cli(args: argparse.Namespace) -> int:
             _emit_json(data)
         else:
             print_subdomain_diff(data)
-        if args.save:
-            _maybe_save(args.save, 'diff', data)
-        return 0
+        return 0 if _maybe_save(args.save, 'diff', data) else 2
     elif cmd == 'investigate':
         # v1.7.0:综合调查
         data = do_investigate(
@@ -10894,8 +10920,7 @@ def run_cli(args: argparse.Namespace) -> int:
         return 2
     # 写历史（仅对实际查询的子命令）
     _record_history(cmd, args, data)
-    if args.save:
-        _maybe_save(args.save, save_prefix, data)
+    saved = _maybe_save(args.save, save_prefix, data)
     if isinstance(data, dict) and '_error' in data:
         return 1
     # 批量 whois / mx:错误嵌在每个域的子 dict 里,任一失败也要非 0 退出
@@ -10904,7 +10929,7 @@ def run_cli(args: argparse.Namespace) -> int:
             and isinstance(data, dict)
             and any(isinstance(v, dict) and '_error' in v for v in data.values())):
         return 1
-    return 0
+    return 0 if saved else 2
 
 
 def _batch_lookup(fn, items: list, max_workers: int = 10) -> dict:
