@@ -1704,18 +1704,19 @@ class TestPermuteScanReports:
         assert _md_body(gt._to_markdown(self.PREFIX, self._data())) == [
             '# 用户名变形: `John Doe`',
             '**共扫描 4 个变形**',
-            '## `johndoe`',
-            '**共扫描 3 个平台 · 命中 2 个账号**',
+            '## 各个变形的命中数',
+            '| 变形 | 命中 / 平台数 | 说明 |',
+            '|---|---|---|',
+            '| johndoe | 2/3 |  |',
+            '| john.doe | 0/2 |  |',                  # 没命中的只在总览里,不再单独占一节
+            '| j_doe |  | scan rejected |',
+            '| doejohn | 1/2 |  |',
+            '## `johndoe` (2/3)',
             '| 平台 | 主页地址 |',
             '|---|---|',
             f'| GitHub | <{self.GITHUB}> |',
             f'| Retired | <{self.RETIRED}> |',
-            '## `john.doe`',
-            '**共扫描 2 个平台 · 命中 0 个账号**',       # 没命中 → 只有小结，没有空表
-            '## `j_doe`',
-            '> ❌ scan rejected',
-            '## `doejohn`',
-            '**共扫描 2 个平台 · 命中 1 个账号**',
+            '## `doejohn` (1/2)',
             '| 平台 | 主页地址 |',
             '|---|---|',
             f'| Weibo | <{self.WEIBO}> |',
@@ -1725,33 +1726,30 @@ class TestPermuteScanReports:
         html = gt._to_html(self.PREFIX, self._data())
         probe = _HtmlProbe(html)
         assert probe.texts['h1'] == ['John Doe']
-        assert probe.texts['h2'] == ['johndoe', 'john.doe', 'j_doe', 'doejohn']
-        assert probe.texts['p'] == [
-            '用户名变形 共扫描 4 个变形',
-            '共扫描 3 个平台 · 命中 2 个账号',
-            '共扫描 2 个平台 · 命中 0 个账号',
-            'scan rejected',
-            '共扫描 2 个平台 · 命中 1 个账号',
-        ]
-        assert probe.texts['td'] == ['GitHub', self.GITHUB, 'Retired', self.RETIRED, 'Weibo', self.WEIBO]
+        assert probe.texts['h2'] == ['各个变形的命中数', 'johndoe2/3', 'doejohn1/2']
+        assert probe.texts['p'] == ['用户名变形 共扫描 4 个变形']
+        assert probe.texts['td'] == [
+            'johndoe', '2/3', '', 'john.doe', '0/2', '', 'j_doe', '', 'scan rejected', 'doejohn', '1/2', '',
+            'GitHub', self.GITHUB, 'Retired', self.RETIRED, 'Weibo', self.WEIBO]
         assert [a['href'] for a in _out_links(probe)] == [self.GITHUB, self.RETIRED, self.WEIBO, _SPYEYES_LINK]
-        assert probe.tags.count('table') == 2            # 没命中的变形不出空表
+        assert probe.tags.count('table') == 3            # 总览 + 两个有命中的变形
         assert '_statuses' not in html
 
     def test_txt_has_one_block_per_variation(self):
         assert _txt_body(gt._to_txt(self.PREFIX, self._data()), '用户名变形') == [
             '用户名变形: John Doe',
             '共扫描 4 个变形',
-            '── johndoe ──',
-            '共扫描 3 个平台 · 命中 2 个账号',
+            '── 各个变形的命中数 ──',
+            '  变形      命中 / 平台数  说明',
+            '  --------------------------------------',
+            '  johndoe   2/3',
+            '  john.doe  0/2',
+            '  j_doe                    scan rejected',
+            '  doejohn   1/2',
+            '── johndoe (2/3) ──',
             f'  GitHub   {self.GITHUB}',
             f'  Retired  {self.RETIRED}',
-            '── john.doe ──',
-            '共扫描 2 个平台 · 命中 0 个账号',
-            '── j_doe ──',
-            '✗ scan rejected',
-            '── doejohn ──',
-            '共扫描 2 个平台 · 命中 1 个账号',
+            '── doejohn (1/2) ──',
             f'  Weibo  {self.WEIBO}',
         ]
 
@@ -1769,11 +1767,24 @@ class TestPermuteScanReports:
         assert root.title == '🧬 用户名变形: John Doe'
         assert root.children[0].title == '共扫描 4 个变形'
         assert [(topic.title, [(leaf.title, leaf.href) for leaf in topic.children]) for topic in root.children[1:-1]] == [
-            ('johndoe', [('共扫描 3 个平台 · 命中 2 个账号', None), ('GitHub', self.GITHUB), ('Retired', self.RETIRED)]),
-            ('john.doe', [('共扫描 2 个平台 · 命中 0 个账号', None)]),
-            ('j_doe', [('scan rejected', None)]),
-            ('doejohn', [('共扫描 2 个平台 · 命中 1 个账号', None), ('Weibo', self.WEIBO)]),
+            ('各个变形的命中数', [(name, None) for name in self._data()]),
+            ('johndoe (2/3)', [('GitHub', self.GITHUB), ('Retired', self.RETIRED)]),
+            ('doejohn (1/2)', [('Weibo', self.WEIBO)]),
         ]
+
+    def test_single_variation_needs_no_overview(self):
+        body = _md_body(gt._to_markdown(self.PREFIX, {'johndoe': self._data()['johndoe']}))
+        assert body[2] == '## `johndoe` (2/3)'
+        assert _md_body(gt._to_markdown(self.PREFIX, {'j_doe': {'_error': 'scan rejected'}}))[2:] == ['> ❌ scan rejected']
+
+    def test_overview_has_no_empty_note_column(self):
+        data = {name: scan for name, scan in self._data().items() if '_error' not in scan}
+        assert '| 变形 | 命中 / 平台数 |' in _md_body(gt._to_markdown(self.PREFIX, data))
+
+    def test_very_common_name_is_flagged_in_the_overview(self):
+        scan = {f'site{i}': f'https://s{i}.test/john' if i < 60 else None for i in range(200)}
+        body = _md_body(gt._to_markdown(self.PREFIX, {'john': scan, 'johndoe': {'GitHub': None}}))
+        assert '| john | 60/200 | 名字太常见，多半是不同的人 |' in body
 
     def test_graph_goes_from_name_to_variation_to_account(self):
         nodes, links = _graph_names(self.PREFIX, self._data())
@@ -1804,22 +1815,21 @@ class TestPermuteScanReports:
 
         html = gt._to_html(self.PREFIX, data)
         probe = _HtmlProbe(html)
-        assert probe.texts['h2'] == ['=bad|var', 'x<i>y']
-        assert probe.texts['td'] == [evil, evil_url]
-        assert 'boom <b>bang</b>' in probe.texts['p']
+        assert probe.texts['h2'] == ['各个变形的命中数', '=bad|var1/1']
+        assert probe.texts['td'] == ['=bad|var', '1/1', '', 'x<i>y', '', 'boom <b>bang</b>', evil, evil_url]
         assert probe.texts['script'] == [gt._REPORT_JS]
-        # <i> / <b> 只有页面自己的:目录里唯一一条比例条、页头的报告类型
-        assert probe.tags.count('i') == 1 and probe.tags.count('b') == 1
+        # <i> / <b> 只有页面自己的:目录里的两条比例条、页头的报告类型
+        assert probe.tags.count('i') == 2 and probe.tags.count('b') == 1
 
-        assert '## `=bad\\|var`' in _md_body(gt._to_markdown(self.PREFIX, data))
+        assert '## `=bad\\|var` (1/1)' in _md_body(gt._to_markdown(self.PREFIX, data))
         assert _csv_rows(gt._to_csv(self.PREFIX, data))[1:] == [
             ["'=bad|var", '社交网络', evil, evil_url, '找到'], ['x<i>y', '', '', '', 'boom <b>bang</b>']]
 
         _, root = _write_xmind(tmp_path, self.PREFIX, data)
         assert [(topic.title, [(leaf.title, leaf.href) for leaf in topic.children])
                 for topic in root.children[1:-1]] == [
-            ('=bad|var', [('共扫描 1 个平台 · 命中 1 个账号', None), (evil, evil_url)]),
-            ('x<i>y', [('boom <b>bang</b>', None)]),
+            ('各个变形的命中数', [('=bad|var', None), ('x<i>y', None)]),
+            ('=bad|var (1/1)', [(evil, evil_url)]),
         ]
 
         nodes, _ = _graph_names(self.PREFIX, data)

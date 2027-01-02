@@ -411,7 +411,7 @@ class TestPrintFieldWrapping:
 
     def show(self, monkeypatch, capsys, tty, columns=40, value=VALUE):
         monkeypatch.setattr(gt.sys.stdout, 'isatty', lambda: tty)
-        monkeypatch.setattr(gt.shutil, 'get_terminal_size', lambda *a: os.terminal_size((columns, 24)))
+        monkeypatch.setattr(gt.shutil, 'get_terminal_size', lambda *a, **kw: os.terminal_size((columns, 24)))
         gt.print_field('服务器', value, width=8)
         return capsys.readouterr().out.splitlines()
 
@@ -1775,7 +1775,7 @@ class TestHandleChoiceUsername:
         gt.handle_choice(4, save_dir=out_dir)   # track_username 没被替换:扫了就失败
         assert permute.calls == [(('John Doe',), {'method': method})]
         lines = capsys.readouterr().out.splitlines()
-        assert ' 从 "John Doe" 生成 2 个变形：' in lines
+        assert ' 从 "John Doe" 生成 2 个变形，最可能的在前：' in lines
         assert [line for line in lines if '•' in line] == ['  • johndoe', '  • doe.john']
         name, saved = saved_json(out_dir)
         assert name.startswith('permute_John_Doe_')
@@ -1808,7 +1808,7 @@ class TestHandleChoiceUsername:
                               (('doejohn',), {'categories': ['chinese', 'spanish']})]
         out = capsys.readouterr().out
         lines = out.splitlines()
-        assert ' 从 "John Doe" 生成 2 个变形：' in lines
+        assert ' 从 "John Doe" 生成 2 个变形，最可能的在前：' in lines
         first, second = lines.index(' ━━━ johndoe ━━━'), lines.index(' ━━━ doejohn ━━━')
         assert first < second
         assert ' 共扫描 2 个平台，命中 1 个：' in lines[first:second]
@@ -1818,6 +1818,17 @@ class TestHandleChoiceUsername:
         assert name.startswith('permute_John_Doe_')
         assert saved == {'johndoe': {'StrictSite': 'https://strict.test/johndoe', 'MissSite': None},
                          'doejohn': {'StrictSite': None, 'MissSite': None}}
+
+
+class TestAskVariationLimit:
+    @pytest.mark.parametrize('answer, expected', [('', 10), ('25', 25), ('999', 34), ('0', 10), ('abc', 10), ('-3', 10)])
+    def test_answers(self, feed, answer, expected):
+        feed(answer)
+        assert gt._ask_variation_limit(34) == expected
+
+    def test_short_list_is_scanned_without_asking(self, feed):
+        feed()
+        assert gt._ask_variation_limit(10) == 10
 
 
 class TestHandleChoiceSubdomain:
@@ -2160,7 +2171,7 @@ class TestRunCliHumanOutput:
         gt.set_lang('en')
         assert gt.run_cli(cli('permute', 'alice', '--method', 'all')) == 0     # 真实的 permute_username(纯函数)
         lines = capsys.readouterr().out.splitlines()
-        assert ' Generated 3 variations from "alice":' in lines
+        assert ' 3 variations of "alice", most likely first:' in lines
         assert [line for line in lines if '•' in line] == ['  • alice', '  • _alice', '  • alice_']
         assert self.last_history() == {'cmd': 'permute', 'query': 'alice', 'name': 'alice', 'variations': 3}
 
@@ -2184,7 +2195,7 @@ class TestRunCliHumanOutput:
             (('johndoe',), {'max_workers': 9, 'categories': QUICK_CATEGORIES, 'show_progress': True}),
             (('doejohn',), {'max_workers': 9, 'categories': QUICK_CATEGORIES, 'show_progress': True})]
         lines = capsys.readouterr().out.splitlines()
-        assert ' 从 "John Doe" 生成 2 个变形：' in lines
+        assert ' 从 "John Doe" 生成 2 个变形，最可能的在前：' in lines
         first, second = lines.index(' ━━━ johndoe ━━━'), lines.index(' ━━━ doejohn ━━━')
         assert ' 共扫描 2 个平台，命中 0 个：' in lines[first:second]
         assert hit_line('StrictSite', 'https://strict.test/doejohn') in lines[second:]

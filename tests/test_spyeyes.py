@@ -2621,9 +2621,45 @@ class TestPermuteUsername:
         out = gt.permute_username('foo foo')
         assert len(out) == len(set(out))
 
-    def test_sorted_output(self):
-        out = gt.permute_username('Charlie Alpha')
-        assert out == sorted(out)
+    @pytest.mark.parametrize('name, best', [
+        ('John Doe', ['johndoe', 'john.doe', 'john_doe', 'jdoe']),
+        ('Guido van Rossum', ['guidorossum', 'guidovanrossum', 'guido.rossum', 'guido.van.rossum']),
+        ('张 三', ['张三', '张.三', '张_三', '张-三']),
+    ])
+    def test_most_likely_names_come_first(self, name, best):
+        """回归:以前按字母排,g-r、g.v 在最前,真正可能的 guidovanrossum 排到第 39 个。"""
+        assert gt.permute_username(name)[:4] == best
+
+    def test_initials_and_single_words_come_last(self):
+        out = gt.permute_username('John Doe')
+        assert set(out[-6:]) == {'dj', 'd.j', 'd_j', 'd-j', 'j-d', 'j_d'}
+        assert out.index('john') > out.index('doe-john')
+
+    def test_all_method_does_not_push_core_names_out(self):
+        out = gt.permute_username('Guido van Rossum', method='all')
+        assert len(out) == gt.PERMUTE_MAX_OUTPUT
+        assert out[:2] == ['guidorossum', 'guidovanrossum'] and '_guidorossum' in out
+
+    def test_accents_are_dropped_first_and_kept_later(self):
+        """绝大多数网站的用户名只收英文字母:以前 María 只会得到 maría…,一个都扫不中。"""
+        out = gt.permute_username('María José García')
+        assert out[:2] == ['mariagarcia', 'mariajosegarcia']
+        assert out.index('maríagarcía') > out.index('garcia-maria')
+
+    @pytest.mark.parametrize('name, expected', [
+        ('Groß', 'gross'), ('Łukasz', 'lukasz'), ('Søren', 'soren'), ('Jose\u0301', 'jose'),      # 最后一个是「e + 重音符」
+    ])
+    def test_letters_without_a_plain_accent_form(self, name, expected):
+        assert gt.permute_username(name)[0] == expected
+
+    @pytest.mark.parametrize('name', ['がく', '김민수', 'Дмитрий'])
+    def test_other_scripts_are_left_alone(self, name):
+        assert gt.permute_username(name) == [name.lower()]
+
+    def test_decomposed_input_is_composed_first(self):
+        """macOS 文件名里的 é 是「e + 重音符」,韩文是拆开的字母:不先合成一个字符就会丢掉或变成乱码。"""
+        assert gt.permute_username('Jose\u0301') == ['jose', 'jos\u00e9']
+        assert gt.permute_username('\u1100\u1175\u11b7') == ['\uae40']
 
 
 # ====================================================================
@@ -2875,7 +2911,7 @@ class TestRunCliPermute:
 class TestNewTranslationKeys:
     def test_v110_keys_exist_in_both_langs(self):
         new_keys = [
-            'permute.title', 'permute.generated',
+            'permute.generated', 'permute.scan_top',
             'err.permute_empty',
             'recursive.title', 'msg.recursive_done',
             'err.no_pdf', 'err.pdf_failed',
@@ -6167,6 +6203,25 @@ class TestPermuteScanJsonIsCleanJson:
         data = json.loads(capsys.readouterr().out)
         assert data['johndoe'] == {'GitHub': 'https://github.com/johndoe'}
         assert all(kw['show_progress'] is False for kw in seen_kwargs)
+
+    @pytest.mark.parametrize('options, expected', [([], 10), (['--limit', '3'], 3), (['--limit', '200'], 34)])
+    def test_only_the_most_likely_names_are_scanned(self, monkeypatch, capsys, options, expected):
+        """回归:三个词的名字有 123 个变形,以前全部扫一遍(8 万多次请求,二十多分钟)。"""
+        scanned = []
+        monkeypatch.setattr(gt, 'track_username', lambda name, **kw: scanned.append(name) or {'GitHub': None})
+        gt.run_cli(gt.build_parser().parse_args(['permute', 'John Doe', '--scan', *options]))
+        assert scanned == gt.permute_username('John Doe')[:expected]
+        assert (f'先扫描最可能的 {expected} 个' in capsys.readouterr().out) == (expected < 34)
+
+    def test_summary_lists_every_variation(self, monkeypatch, capsys):
+        scans = {'johndoe': {'GitHub': 'https://github.com/johndoe'}, 'john.doe': {'GitHub': None},
+                 'john_doe': {'_error': '扫描失败'}}
+        monkeypatch.setattr(gt, 'permute_username', lambda *a, **kw: list(scans))
+        monkeypatch.setattr(gt, 'track_username', lambda name, **kw: scans[name])
+        gt.run_cli(gt.build_parser().parse_args(['permute', 'John Doe', '--scan']))
+        lines = capsys.readouterr().out.splitlines()
+        start = lines.index(' 各个变形的命中数')
+        assert lines[start + 1:start + 4] == ['  johndoe      1', '  john.doe     0', '  john_doe     0  扫描失败']
 
     def test_human_output_still_shows_headings(self, monkeypatch, capsys):
         monkeypatch.setattr(gt, 'track_username',
