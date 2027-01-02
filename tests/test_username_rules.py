@@ -150,13 +150,13 @@ class TestQuickScan:
         monkeypatch.setattr(gt, '_PLATFORMS_CACHE', [p('Mine', hit_only=True), p('Big'), p('Untested', hit_only=True), p('Mid'), p('Tiny')])
         monkeypatch.setattr(gt, 'QUICK_PLATFORM_COUNT', 3)
         monkeypatch.setattr(gt, 'safe_get', lambda *a, **kw: None)
-        assert set(gt.track_username('alice', categories=['popular'], show_progress=False)) == {'Mine', 'Big', 'Mid', '_statuses'}
+        assert set(gt.track_username('alice', categories=['popular'], show_progress=False)) == {'Mine', 'Big', 'Mid', '_statuses', '_username'}
 
     def test_popular_combines_with_real_categories(self, monkeypatch):
         monkeypatch.setattr(gt, 'safe_get', lambda *a, **kw: None)
         scanned = gt.track_username('alice', categories=['popular', 'chinese'], show_progress=False)
         chinese = {p.name for p in gt.PLATFORMS if p.category == 'chinese'}
-        assert chinese <= set(scanned) and 700 < len(scanned) - 1 < 760
+        assert chinese <= set(scanned) and 700 < len(scanned) - 2 < 760
 
 
 class TestCuratedPlatforms:
@@ -176,3 +176,61 @@ class TestCuratedPlatforms:
         hosts = [re.sub(r'^(www|m)\.', '', p.url.split('/')[2]) for p in gt.PLATFORMS]
         for host in ('github.com', 'reddit.com', 'weibo.com', 'zhihu.com', 'gitlab.com', 'hub.docker.com'):
             assert hosts.count(host) <= 1, host
+
+
+class TestHonestUsernameResults:
+    """命中说明不了的事、没查出来的网站,都要明说。"""
+
+    def scan(self, hits, total=200, **statuses):
+        data = {f'Site{i}': f'https://s{i}.test/x' if i < hits else None for i in range(total)}
+        return {**data, '_username': 'x', '_statuses': statuses}
+
+    def test_common_names_are_called_out(self, capsys):
+        assert gt._is_common_name(self.scan(41)) and not gt._is_common_name(self.scan(40))
+        assert not gt._is_common_name(self.scan(40, total=65))          # 只扫几十个时比例说明不了什么
+        gt.print_username_results(self.scan(90))
+        out = capsys.readouterr().out
+        assert '200 个平台里有 90 个已经有人用这个名字' in out and gt.t('username.same_person') not in out
+        assert gt._same_person_text(self.scan(3)) == gt.t('username.same_person') and gt._same_person_text(self.scan(0)) == ''
+
+    def test_blocked_big_sites_are_listed_with_links(self, capsys):
+        """Instagram 拦住了查询 ≠ Instagram 上没有这个人。"""
+        name = next(p.name for p in gt._CURATED_PLATFORMS if p.url == 'https://www.instagram.com/{}/')
+        data = {name: None, 'GitHub': None, 'Nobody': None, '_username': 'alice',
+                '_statuses': {name: gt.STATUS_WAF, 'GitHub': gt.STATUS_NOT_FOUND, 'Nobody': gt.STATUS_WAF}}
+        url = 'https://www.instagram.com/alice/'
+        assert gt._unanswered_platforms(data) == [(name, url, gt.STATUS_WAF)]     # 没名气的和明确没有的不列
+        gt.print_username_results(data)
+        assert url in capsys.readouterr().out
+        for text in (gt._to_html('username_alice', data), gt._to_markdown('username_alice', data), gt._to_txt('username_alice', data),
+                     gt._to_csv('username_alice', data)):
+            assert url in text and gt.t('username.reason_waf') in text
+
+    def test_show_all_does_not_list_them_twice(self, capsys):
+        data = {'Instagram': None, '_username': 'alice', '_statuses': {'Instagram': gt.STATUS_WAF}}
+        gt.print_username_results(data, show_all=True)
+        assert gt.t('username.unanswered') not in capsys.readouterr().out
+
+    def test_investigate_does_not_dump_accounts_of_a_common_name(self, capsys):
+        data = {'target': 'x.com', 'tasks': {}, 'pivots': {'users': {
+            'stan@x.com': {'local_part': 'stan', 'result': self.scan(90)}, 'kumar@x.com': {'local_part': 'kumar', 'result': self.scan(2)}}}}
+        md = gt._to_markdown('investigate_x.com', data)
+        gt.print_investigate(data)
+        for text in (md, capsys.readouterr().out):
+            assert '200 个平台里有 90 个有人用 stan' in text and 'https://s1.test/x' in text and 'https://s50.test/x' not in text
+
+
+class TestEmailKind:
+    @pytest.mark.parametrize('address, kind', [
+        ('jane.doe@example.com', 'org'), ('info@example.com', 'role'), ('example-dev@example.com', 'role'),
+        ('jane@GMAIL.com', 'free'), ('info@163.com', 'free'), ('x@mailinator.com', 'disposable')])
+    def test_kind(self, address, kind, monkeypatch):
+        monkeypatch.setattr(gt, 'mx_lookup', lambda d: {'domain': d, 'provider': 'P', 'records': []})
+        result = gt.email_validate(address)
+        assert (result['kind'], result['provider']) == (kind, 'P')
+        assert gt.t(f'email.kind_{kind}') in gt._to_txt(f'email_{address}', result)
+
+    def test_documentation_placeholders_are_not_emails(self):
+        assert not gt._is_email_relevant('username@python.org', 'python.org')
+        assert not gt._is_email_relevant('Firstname.Lastname@python.org', 'python.org')
+        assert gt._is_email_relevant('guido@python.org', 'python.org')

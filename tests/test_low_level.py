@@ -824,11 +824,13 @@ class TestEmailValidateSuccess:
             'email': 'alice@example.com',
             'syntax_valid': True,
             'domain': 'example.com',
+            'kind': 'org',
             'mx_valid': True,
             'mx_records': [
                 {'preference': 10, 'exchange': 'mx1.example.com'},
                 {'preference': 20, 'exchange': 'mx2.example.com'},
             ],
+            'provider': '自建（example.com）',
         }
         assert mx_answers.queries == [('example.com', 'MX')]
 
@@ -984,6 +986,7 @@ class TestCheckUsernameMustContain:
             'Strict': 'https://strict.test/u/alice',
             'Soft404': None,
             '_statuses': {'Strict': gt.STATUS_FOUND, 'Soft404': gt.STATUS_UNVERIFIABLE},
+            '_username': 'alice',
         }
 
 
@@ -1249,8 +1252,8 @@ def _write_xmind(tmp_path, prefix, data):
 
 
 def _md_body(md: str) -> list:
-    """Markdown 报告正文（二级标题起）的非空行 —— 不关心空行怎么排。"""
-    return [line for line in md[md.index('\n## ') + 1:].splitlines() if line]
+    """Markdown 报告正文（一级标题起、落款之前）的非空行 —— 不关心空行怎么排。"""
+    return [line for line in md[md.index('\n# ') + 1:md.rindex('\n---\n')].splitlines() if line]
 
 
 def _md_cells(row: str) -> list:
@@ -1263,10 +1266,10 @@ _RAW_SCRIPT_TAG = re.compile(r'(?<!\\)</?script', re.IGNORECASE)
 
 
 def _txt_body(txt: str, first_line_prefix: str) -> list:
-    """TXT 报告正文（抬头方框之后）的非空行。"""
+    """TXT 报告正文的非空行,不含标题下的 ==== 和结尾的落款。"""
     lines = txt.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(first_line_prefix))
-    return [line for line in lines[start:] if line]
+    assert lines[0].startswith(first_line_prefix) and set(lines[1]) == {'='} and set(lines[-2]) == {'-'}
+    return [line for line in [lines[0], *lines[2:-2]] if line]
 
 
 def _csv_rows(text: str) -> list:
@@ -1323,15 +1326,15 @@ class TestUsernameReportContent:
 
     def test_markdown_groups_hits_by_category(self):
         assert _md_body(gt._to_markdown(self.PREFIX, _scan_result())) == [
-            '## 用户名扫描: `alice`',
+            '# 用户名扫描: `alice`',
             '**共扫描 5 个平台 · 命中 3 个账号**',
-            f'_{_WAF_NOTE}_',
-            f'_{_SAME_NOTE}_',
-            f'### {_CODE_ZH} (1/2)',
+            _WAF_NOTE,
+            _SAME_NOTE,
+            f'## {_CODE_ZH} (1/2)',
             '| 平台 | 主页地址 |',
             '|---|---|',
             f'| GitHub | <{_GITHUB_URL}> |',
-            f'### {_CHINESE_ZH} (2/2)',
+            f'## {_CHINESE_ZH} (2/2)',
             '| 平台 | 主页地址 |',
             '|---|---|',
             f'| Weibo | <{_WEIBO_URL}> |',
@@ -1360,42 +1363,36 @@ class TestUsernameReportContent:
             _WAF_NOTE,
             _SAME_NOTE,
             f'── {_CODE_ZH} (1/2) ──',
-            f'  {"GitHub":30} {_GITHUB_URL}',
+            f'  GitHub  {_GITHUB_URL}',
             f'── {_CHINESE_ZH} (2/2) ──',
-            f'  {"Weibo":30} {_WEIBO_URL}',
-            f'  {"Zhihu":30} {_ZHIHU_URL}',
+            f'  Weibo  {_WEIBO_URL}',
+            f'  Zhihu  {_ZHIHU_URL}',
         ]
-        header = txt[:txt.index('用户名扫描')]
-        assert '│  username' in header and '│  alice' in header
 
     def test_csv_has_one_row_per_hit_with_category_and_status(self):
         assert _csv_rows(gt._to_csv(self.PREFIX, _scan_result())) == [
-            ['分类', '平台', '主页地址', '状态'],
-            ['code', 'GitHub', _GITHUB_URL, 'found'],
-            ['chinese', 'Weibo', _WEIBO_URL, 'found'],
-            ['chinese', 'Zhihu', _ZHIHU_URL, 'found'],
+            ['用户名', '分类', '平台', '主页地址', '状态'],
+            ['alice', _CODE_ZH, 'GitHub', _GITHUB_URL, '找到'],
+            ['alice', _CHINESE_ZH, 'Weibo', _WEIBO_URL, '找到'],
+            ['alice', _CHINESE_ZH, 'Zhihu', _ZHIHU_URL, '找到'],
         ]
 
-    def test_csv_status_defaults_to_found_for_the_public_json_view(self):
+    def test_csv_works_from_the_public_json_view(self):
         public = gt._username_json_view(_scan_result())     # 没有 _statuses
         assert '_statuses' not in public
-        assert _csv_rows(gt._to_csv(self.PREFIX, public))[1:] == [
-            ['code', 'GitHub', _GITHUB_URL, 'found'],
-            ['chinese', 'Weibo', _WEIBO_URL, 'found'],
-            ['chinese', 'Zhihu', _ZHIHU_URL, 'found'],
-        ]
+        assert [row[2:] for row in _csv_rows(gt._to_csv(self.PREFIX, public))[1:]] == [
+            ['GitHub', _GITHUB_URL, '找到'], ['Weibo', _WEIBO_URL, '找到'], ['Zhihu', _ZHIHU_URL, '找到']]
 
     def test_xmind_outline_mirrors_the_categories(self, tmp_path):
         sheet_title, root = _write_xmind(tmp_path, self.PREFIX, _scan_result())
-        assert sheet_title == 'SpyEyes 报告 — alice'
-        assert root.title == '👤 SpyEyes 报告 · username · alice'
-        meta, note, same, code, chinese = root.children
-        assert meta.title.startswith('⏱') and meta.children == []
+        assert sheet_title == '用户名扫描 — alice'
+        assert root.title == '👤 用户名扫描: alice'
+        summary, note, same, code, chinese, made_by = root.children
+        assert summary.title == '共扫描 5 个平台 · 命中 3 个账号'
+        assert made_by.title.startswith('由 SpyEyes ') and made_by.children == []
         assert (note.title, same.title) == (_WAF_NOTE, _SAME_NOTE)
         assert (code.title, code.markers, code.href) == (f'{_CODE_ZH} (1/2)', ['flag-blue'], None)
-        assert [(leaf.title, leaf.href, leaf.markers) for leaf in code.children] == [
-            ('GitHub', _GITHUB_URL, ['task-done']),
-        ]
+        assert [(leaf.title, leaf.href, leaf.children) for leaf in code.children] == [('GitHub', _GITHUB_URL, [])]
         assert chinese.title == f'{_CHINESE_ZH} (2/2)'
         assert [(leaf.title, leaf.href) for leaf in chinese.children] == [
             ('Weibo', _WEIBO_URL), ('Zhihu', _ZHIHU_URL),
@@ -1431,22 +1428,22 @@ class TestUsernameReportContent:
         data = _scan_result()
         md = _md_body(gt._to_markdown(self.PREFIX, data))
         assert md[:7] == [
-            '## Username scan: `alice`',
+            '# Username scan: `alice`',
             '**Scanned 5 platforms · Found 3 accounts**',
-            '_note: 1 gave no answer (bot wall, rate limit or login required)_',
-            '_A match means the username is taken there, not that it is the same person. Open the page to check._',
-            '### Code & Dev (1/2)',
+            'note: 1 gave no answer (bot wall, rate limit or login required)',
+            'A match means the username is taken there, not that it is the same person. Open the page to check.',
+            '## Code & Dev (1/2)',
             '| Platform | Profile URL |',
             '|---|---|',
         ]
-        assert '### Chinese Platforms (CN/TW/HK/SG/MY) (2/2)' in md
+        assert '## Chinese Platforms (CN/TW/HK/SG/MY) (2/2)' in md
         html = gt._to_html(self.PREFIX, data)
         assert '<h2>Code &amp; Dev<small>1/2</small></h2>' in html     # 分类标题里的 & 恰好转义一次
         assert _HtmlProbe(html).texts['th'][:2] == ['Platform', 'Profile URL']
         assert '── Code & Dev (1/2) ──' in gt._to_txt(self.PREFIX, data).splitlines()
-        assert _csv_rows(gt._to_csv(self.PREFIX, data))[0] == ['Category', 'Platform', 'Profile URL', 'Status']
+        assert _csv_rows(gt._to_csv(self.PREFIX, data))[0] == ['Username', 'Category', 'Platform', 'Profile URL', 'Status']
         _, root = _write_xmind(tmp_path, self.PREFIX, data)
-        assert [topic.title for topic in root.children[3:]] == [
+        assert [topic.title for topic in root.children[3:-1]] == [
             'Code & Dev (1/2)', 'Chinese Platforms (CN/TW/HK/SG/MY) (2/2)',
         ]
         assert _HtmlProbe(gt._to_graph_html(self.PREFIX, data)).texts['li'] == ['Group 2', 'Account 3']
@@ -1454,15 +1451,15 @@ class TestUsernameReportContent:
     def test_failed_scan_is_reported_as_an_error_in_every_format(self, tmp_path):
         data = {'_error': '=cmd <b>bad</b> | input'}
         quote, = [line for line in gt._to_markdown('username_x', data).splitlines() if 'input' in line]
-        assert quote.startswith('> =cmd ') and quote.endswith(' \\| input')
+        assert quote.startswith('> ❌ =cmd ') and quote.endswith(' \\| input')
         probe = _HtmlProbe(gt._to_html('username_x', data))
         assert probe.texts['p'] == ['用户名扫描', '=cmd <b>bad</b> | input']
         assert probe.tags.count('b') == 1                    # 只有页头「用户名扫描」自带的 <b>
-        assert '  ✗ 错误: =cmd <b>bad</b> | input' in gt._to_txt('username_x', data).splitlines()
-        assert _csv_rows(gt._to_csv('username_x', data)) == [['错误'], ["'=cmd <b>bad</b> | input"]]
+        assert '✗ =cmd <b>bad</b> | input' in gt._to_txt('username_x', data).splitlines()
+        assert _csv_rows(gt._to_csv('username_x', data)) == [['字段', '值'], ['错误', "'=cmd <b>bad</b> | input"]]
         _, root = _write_xmind(tmp_path, 'username_x', data)
-        assert [(topic.title, topic.markers) for topic in root.children[1:]] == [
-            ('错误: =cmd <b>bad</b> | input', ['flag-red', 'symbol-warning']),
+        assert [(topic.title, topic.markers) for topic in root.children[:-1]] == [
+            ('=cmd <b>bad</b> | input', ['flag-red']),
         ]
 
 
@@ -1538,21 +1535,21 @@ class TestUsernameReportEscaping:
     def test_txt_keeps_values_verbatim(self):
         lines = gt._to_txt(self.PREFIX, self._data()).splitlines()
         for _, name, url in self.ROWS:
-            assert f'  {name:30} {url}' in lines
+            assert [line.split() for line in lines if line.startswith(f'  {name} ')] == [[*name.split(), *url.split()]]
 
     def test_csv_defuses_formulas_and_round_trips_everything_else(self):
         text = gt._to_csv(self.PREFIX, self._data())
         rows = _csv_rows(text)
         assert rows[1:] == [
-            ['code', 'GitHub', 'https://github.com/alice', 'found'],
-            ['code', self.EVIL, self.EVIL_URL, 'found'],
-            ['social', 'Pipe|Name', 'https://pipe.test/a|b', 'found'],
-            ['social', 'A&B <Official>', 'https://amp.test/alice?a=1&b=2', 'found'],
-            ['chinese', 'Quote"Name\'s', 'https://quote.test/alice" onmouseover="alert(3)', 'found'],
-            ['other', "'=cmd|calc", '\'=HYPERLINK("http://evil.test","x")', 'found'],
-            ['other', "'+SUM(1,2)", 'https://plus.test/alice', 'found'],
-            ['other', "'-2+3", 'https://minus.test/alice', 'found'],
-            ['other', "'@at", 'https://at.test/alice', 'found'],
+            ['alice', _CODE_ZH, 'GitHub', 'https://github.com/alice', '找到'],
+            ['alice', _CODE_ZH, self.EVIL, self.EVIL_URL, '找到'],
+            ['alice', '社交网络', 'Pipe|Name', 'https://pipe.test/a|b', '找到'],
+            ['alice', '社交网络', 'A&B <Official>', 'https://amp.test/alice?a=1&b=2', '找到'],
+            ['alice', _CHINESE_ZH, 'Quote"Name\'s', 'https://quote.test/alice" onmouseover="alert(3)', '找到'],
+            ['alice', '其他平台', "'=cmd|calc", '\'=HYPERLINK("http://evil.test","x")', '找到'],
+            ['alice', '其他平台', "'+SUM(1,2)", 'https://plus.test/alice', '找到'],
+            ['alice', '其他平台', "'-2+3", 'https://minus.test/alice', '找到'],
+            ['alice', '其他平台', "'@at", 'https://at.test/alice', '找到'],
         ]
         # 表格软件看到的任何单元格都不以公式字符开头
         assert not [cell for row in rows for cell in row if cell[:1] in ('=', '+', '-', '@')]
@@ -1588,8 +1585,8 @@ class TestUsernameReportEscaping:
         assert 'img' not in graph.tags
 
         sheet_title, root = _write_xmind(tmp_path, prefix, data)
-        assert sheet_title == f'SpyEyes 报告 — {query}'
-        assert root.title == f'👤 SpyEyes 报告 · username · {query}'
+        assert sheet_title == f'用户名扫描 — {query}'
+        assert root.title == f'👤 用户名扫描: {query}'
 
     def test_graph_of_a_failed_scan_claims_no_hits(self):
         nodes, _ = _graph_names('username_x', {'_error': 'scan rejected'})
@@ -1611,8 +1608,8 @@ class TestPermuteListReports:
 
     def test_markdown_is_a_bullet_list(self):
         assert _md_body(gt._to_markdown(self.PREFIX, self._data())) == [
-            '## 用户名变形: `John Doe`',
-            '- `johndoe`', '- `john.doe`', '- `j_doe`', '- `doe-john`',
+            '# 用户名变形: `John Doe`',
+            '```text', 'johndoe', 'john.doe', 'j_doe', 'doe-john', '```',
         ]
 
     def test_html_is_a_list_without_tables(self):
@@ -1624,20 +1621,20 @@ class TestPermuteListReports:
     def test_txt_is_a_bullet_list(self):
         assert _txt_body(gt._to_txt(self.PREFIX, self._data()), '用户名变形') == [
             '用户名变形: John Doe',
-            '  • johndoe', '  • john.doe', '  • j_doe', '  • doe-john',
+            '  johndoe', '  john.doe', '  j_doe', '  doe-john',
         ]
 
     def test_csv_is_a_single_column(self):
         assert _csv_rows(gt._to_csv(self.PREFIX, self._data())) == [
-            ['用户名变形：'], ['johndoe'], ['john.doe'], ['j_doe'], ['doe-john'],
+            ['用户名'], ['johndoe'], ['john.doe'], ['j_doe'], ['doe-john'],
         ]
 
     def test_xmind_has_one_topic_per_variation(self, tmp_path):
         sheet_title, root = _write_xmind(tmp_path, self.PREFIX, self._data())
-        assert sheet_title == 'SpyEyes 报告 — John Doe'
-        assert root.title == '🧬 SpyEyes 报告 · permute · John Doe'
-        assert [(topic.title, topic.href, topic.markers, topic.children) for topic in root.children[1:]] == [
-            (variation, None, ['priority-1'], []) for variation in self.VARIATIONS
+        assert sheet_title == '用户名变形 — John Doe'
+        assert root.title == '🧬 用户名变形: John Doe'
+        assert [(topic.title, topic.href, topic.markers, topic.children) for topic in root.children[:-1]] == [
+            (variation, None, [], []) for variation in self.VARIATIONS
         ]
 
     def test_graph_links_the_name_to_every_variation(self):
@@ -1647,7 +1644,7 @@ class TestPermuteListReports:
 
     def test_heading_uses_the_name_stored_in_the_data(self):
         data = {'name': 'Jane Roe', 'permutations': ['janeroe']}
-        assert '## 用户名变形: `Jane Roe`' in gt._to_markdown('permute_x', data).splitlines()
+        assert '# 用户名变形: `Jane Roe`' in gt._to_markdown('permute_x', data).splitlines()
         assert _HtmlProbe(gt._to_html('permute_x', data)).texts['h1'] == ['Jane Roe']
         assert '用户名变形: Jane Roe' in gt._to_txt('permute_x', data).splitlines()
 
@@ -1661,15 +1658,15 @@ class TestPermuteListReports:
         assert probe.texts['script'] == [gt._REPORT_JS] and 'i' not in probe.tags
 
         md = _md_body(gt._to_markdown(self.PREFIX, data))
-        assert md[0].startswith('## 用户名变形: `J') and md[0].endswith('\\|x`')
-        assert '- `a\\|b`' in md
+        assert md[0].startswith('# 用户名变形: `J') and md[0].endswith('\\|x`')
+        assert 'a\\|b' in md
 
         assert _csv_rows(gt._to_csv(self.PREFIX, data))[1:] == [
-            ['<script>alert(1)</script>'], ['a|b'], ["'=1+1"], ["'@SUM(A1)"], ["'+1"], ["'-1"], ['A&B'],
+            ['<script>alert(1)</script>'], ['a|b'], ["'=1+1"], ["'@SUM(A1)"], ["'+1"], ['-1'], ['A&B'],      # 负数不是公式,原样写
         ]
 
         _, root = _write_xmind(tmp_path, self.PREFIX, data)
-        assert [topic.title for topic in root.children[1:]] == variations
+        assert [topic.title for topic in root.children[:-1]] == variations
 
 
 class TestPermuteScanReports:
@@ -1705,19 +1702,19 @@ class TestPermuteScanReports:
 
     def test_markdown_has_one_section_per_variation(self):
         assert _md_body(gt._to_markdown(self.PREFIX, self._data())) == [
-            '## 用户名变形: `John Doe`',
+            '# 用户名变形: `John Doe`',
             '**共扫描 4 个变形**',
-            '### `johndoe`',
+            '## `johndoe`',
             '**共扫描 3 个平台 · 命中 2 个账号**',
             '| 平台 | 主页地址 |',
             '|---|---|',
             f'| GitHub | <{self.GITHUB}> |',
             f'| Retired | <{self.RETIRED}> |',
-            '### `john.doe`',
+            '## `john.doe`',
             '**共扫描 2 个平台 · 命中 0 个账号**',       # 没命中 → 只有小结，没有空表
-            '### `j_doe`',
+            '## `j_doe`',
             '> ❌ scan rejected',
-            '### `doejohn`',
+            '## `doejohn`',
             '**共扫描 2 个平台 · 命中 1 个账号**',
             '| 平台 | 主页地址 |',
             '|---|---|',
@@ -1745,37 +1742,37 @@ class TestPermuteScanReports:
         assert _txt_body(gt._to_txt(self.PREFIX, self._data()), '用户名变形') == [
             '用户名变形: John Doe',
             '共扫描 4 个变形',
-            '━━━ johndoe ━━━',
-            '  共扫描 3 个平台 · 命中 2 个账号',
-            f'    {"GitHub":28} {self.GITHUB}',
-            f'    {"Retired":28} {self.RETIRED}',
-            '━━━ john.doe ━━━',
-            '  共扫描 2 个平台 · 命中 0 个账号',
-            '━━━ j_doe ━━━',
-            '  错误: scan rejected',
-            '━━━ doejohn ━━━',
-            '  共扫描 2 个平台 · 命中 1 个账号',
-            f'    {"Weibo":28} {self.WEIBO}',
+            '── johndoe ──',
+            '共扫描 3 个平台 · 命中 2 个账号',
+            f'  GitHub   {self.GITHUB}',
+            f'  Retired  {self.RETIRED}',
+            '── john.doe ──',
+            '共扫描 2 个平台 · 命中 0 个账号',
+            '── j_doe ──',
+            '✗ scan rejected',
+            '── doejohn ──',
+            '共扫描 2 个平台 · 命中 1 个账号',
+            f'  Weibo  {self.WEIBO}',
         ]
 
     def test_csv_has_one_row_per_hit_tagged_with_its_variation(self):
         assert _csv_rows(gt._to_csv(self.PREFIX, self._data())) == [
-            ['用户名扫描', '分类', '平台', '主页地址'],
-            ['johndoe', 'code', 'GitHub', self.GITHUB],
-            ['johndoe', 'other', 'Retired', self.RETIRED],
-            ['doejohn', 'chinese', 'Weibo', self.WEIBO],
+            ['用户名', '分类', '平台', '主页地址', '状态'],
+            ['johndoe', _CODE_ZH, 'GitHub', self.GITHUB, '找到'],
+            ['johndoe', '其他平台', 'Retired', self.RETIRED, '找到'],
+            ['j_doe', '', '', '', 'scan rejected'],                  # 没扫成的也要留一行
+            ['doejohn', _CHINESE_ZH, 'Weibo', self.WEIBO, '找到'],
         ]
 
     def test_xmind_has_one_topic_per_variation(self, tmp_path):
         _, root = _write_xmind(tmp_path, self.PREFIX, self._data())
-        assert root.title == '🧬 SpyEyes 报告 · permute · John Doe'
-        outline = [(topic.title, topic.markers, [(leaf.title, leaf.href) for leaf in topic.children])
-                   for topic in root.children[1:]]
-        assert outline == [
-            ('johndoe (命中 2 个)', ['flag-purple'], [('GitHub', self.GITHUB), ('Retired', self.RETIRED)]),
-            ('john.doe (命中 0 个)', ['flag-orange'], []),
-            ('j_doe: 错误 scan rejected', ['flag-red'], []),
-            ('doejohn (命中 1 个)', ['flag-purple'], [('Weibo', self.WEIBO)]),
+        assert root.title == '🧬 用户名变形: John Doe'
+        assert root.children[0].title == '共扫描 4 个变形'
+        assert [(topic.title, [(leaf.title, leaf.href) for leaf in topic.children]) for topic in root.children[1:-1]] == [
+            ('johndoe', [('共扫描 3 个平台 · 命中 2 个账号', None), ('GitHub', self.GITHUB), ('Retired', self.RETIRED)]),
+            ('john.doe', [('共扫描 2 个平台 · 命中 0 个账号', None)]),
+            ('j_doe', [('scan rejected', None)]),
+            ('doejohn', [('共扫描 2 个平台 · 命中 1 个账号', None), ('Weibo', self.WEIBO)]),
         ]
 
     def test_graph_goes_from_name_to_variation_to_account(self):
@@ -1814,14 +1811,15 @@ class TestPermuteScanReports:
         # <i> / <b> 只有页面自己的:目录里唯一一条比例条、页头的报告类型
         assert probe.tags.count('i') == 1 and probe.tags.count('b') == 1
 
-        assert '### `=bad\\|var`' in _md_body(gt._to_markdown(self.PREFIX, data))
-        assert _csv_rows(gt._to_csv(self.PREFIX, data))[1:] == [["'=bad|var", 'social', evil, evil_url]]
+        assert '## `=bad\\|var`' in _md_body(gt._to_markdown(self.PREFIX, data))
+        assert _csv_rows(gt._to_csv(self.PREFIX, data))[1:] == [
+            ["'=bad|var", '社交网络', evil, evil_url, '找到'], ['x<i>y', '', '', '', 'boom <b>bang</b>']]
 
         _, root = _write_xmind(tmp_path, self.PREFIX, data)
         assert [(topic.title, [(leaf.title, leaf.href) for leaf in topic.children])
-                for topic in root.children[1:]] == [
-            ('=bad|var (命中 1 个)', [(evil, evil_url)]),
-            ('x<i>y: 错误 boom <b>bang</b>', []),
+                for topic in root.children[1:-1]] == [
+            ('=bad|var', [('共扫描 1 个平台 · 命中 1 个账号', None), (evil, evil_url)]),
+            ('x<i>y', [('boom <b>bang</b>', None)]),
         ]
 
         nodes, _ = _graph_names(self.PREFIX, data)
@@ -1838,8 +1836,8 @@ class TestPermuteScanReports:
             'smith': {'GitHub': None, '_statuses': {'GitHub': 'not_found'}},
         }
         assert _csv_rows(gt._to_csv('permute_Name Smith', data)) == [
-            ['用户名扫描', '分类', '平台', '主页地址'],
-            ['name', 'code', 'GitHub', 'https://github.com/name'],
+            ['用户名', '分类', '平台', '主页地址', '状态'],
+            ['name', _CODE_ZH, 'GitHub', 'https://github.com/name', '找到'],
         ]
 
 
@@ -1935,8 +1933,8 @@ class TestMaybeSaveDispatch:
         out = tmp_path / 'r.xmind'
         gt._maybe_save(str(out), self.PREFIX, _scan_result())
         sheet_title, root = _xmind_outline(out)
-        assert sheet_title == 'SpyEyes 报告 — alice'
-        assert [topic.title for topic in root.children[1:]] == [_WAF_NOTE, _SAME_NOTE, f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
+        assert sheet_title == '用户名扫描 — alice'
+        assert [topic.title for topic in root.children[1:-1]] == [_WAF_NOTE, _SAME_NOTE, f'{_CODE_ZH} (1/2)', f'{_CHINESE_ZH} (2/2)']
 
     def test_xmind_failure_goes_to_stderr_and_is_not_announced_as_saved(self, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(gt, '_to_xmind', lambda prefix, data, out_path: 'XMind generation failed: disk full')
@@ -1986,7 +1984,7 @@ class TestMaybeSaveDispatch:
         assert raw.startswith(_BOM)                  # 没有 BOM，Excel 会把中文表头显示成乱码
         assert raw.count(_BOM) == 1
         assert raw[len(_BOM):].decode('utf-8') == gt._to_csv(self.PREFIX, data)
-        assert raw[len(_BOM):].startswith('分类,平台,主页地址,状态\n'.encode('utf-8'))
+        assert raw[len(_BOM):].startswith('用户名,分类,平台,主页地址,状态\n'.encode('utf-8'))
         assert b'\r' not in raw                      # newline='' → 行尾不被平台二次翻译
 
     @pytest.mark.parametrize('filename', ['r.md', 'r.html', 'r.graph.html', 'r.txt', 'r.json'])
@@ -2116,10 +2114,10 @@ class TestInvestigateBudget:
     def test_budget_running_out_during_user_pivot_skips_remaining_emails(self, world, monkeypatch):
         monkeypatch.setattr(gt, 'INVESTIGATE_USER_PIVOT_OUTER_WORKERS', 1)    # 串行，结果才确定
         world.subdomains = []
-        world.emails = ['alice@example.com', 'john.doe@example.com', 'a.b@example.com', 'carol@example.com']
+        world.emails = ['alice@example.com', 'john.doe@example.com', 'stan@example.com', 'carol@example.com']
         world.cost['user'] = 1000             # 扫完第一个邮箱就已经超时
         data = gt.do_investigate('example.com', budget=300, show_progress=False)
-        assert world.users_tracked == ['a.b']             # 最像真人的先扫；其余 3 个不再启动
+        assert world.users_tracked == ['john.doe']        # 最有辨识度的先扫；其余 3 个不再启动
         assert len(data['pivots']['users']) == 1
         assert data['_stats']['budget_exceeded'] is True
 
@@ -2152,19 +2150,20 @@ class TestInvestigateBudget:
     def test_max_pivot_emails_keeps_the_most_personal_and_counts_the_rest(self, world):
         world.subdomains = []
         world.emails = [
-            'alice@example.com',         # 像用户名：2 分
+            'alice@example.com',         # 一般的单个词：2 分
             'noreply@example.com',       # role 账号 → 不参与
+            'press-office@example.com',  # 部门 → 不参与
             'john.doe@example.com',      # 多段人名：3 分
             'bob@example.com',           # 太短：1 分
             'ab@example.com',            # 本地部分不足 3 个字符 → 不参与
-            'a.b@example.com',           # 3 分，且更短 → 排最前
+            'kumaraditya@example.com',   # 够长、有辨识度：3 分
             'we ird@example.com',        # 不是合法用户名 → 不参与
             'not-an-address',            # 没有 @ → 不参与
         ]
         data = gt.do_investigate('example.com', max_pivot_emails=2, show_progress=False)
-        assert sorted(world.users_tracked) == ['a.b', 'john.doe']
+        assert sorted(world.users_tracked) == ['john.doe', 'kumaraditya']
         assert data['pivots']['users'] == {
-            'a.b@example.com': _user_hit('a.b'),
+            'kumaraditya@example.com': _user_hit('kumaraditya'),
             'john.doe@example.com': _user_hit('john.doe'),
         }
         assert data['_stats']['truncated'] == {'ips': 0, 'emails': 2}      # 4 个合格的砍掉 2 个；不合格的不计

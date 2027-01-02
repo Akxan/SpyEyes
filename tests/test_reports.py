@@ -8,8 +8,10 @@
 设计见 docs/design/2027-01-01-report-redesign.md。全部走替身,没有真实网络。
 """
 import base64
+import csv
 import datetime
 import hashlib
+import io
 import os
 import re
 import sys
@@ -258,8 +260,17 @@ class TestEveryFormatTellsTheWholeStory:
     def test_batch_queries_get_one_section_per_domain(self, tmp_path):
         data = {'a.com': whois_data(registrar='First'), '_dmarc.b.com': {'_error': 'not found'}}
         self.check(tmp_path, 'whois_batch', data, 'a.com', 'First', '_dmarc.b.com', 'not found')
-        assert Page(gt._to_html('whois_batch', data)).texts('h2') == ['a.com', '_dmarc.b.com']
-        assert '### `_dmarc.b.com`' in gt._to_markdown('whois_batch', data).splitlines()     # 不被当成斜体
+        page = Page(gt._to_html('whois_batch', data))
+        assert page.texts('h2') == [gt.t('whois.batch_overview'), 'a.com']       # 没查到的只在总览里占一行
+        assert '## `a.com`' in gt._to_markdown('whois_batch', data).splitlines()
+        assert '| `_dmarc.b.com` | not found |' in gt._to_markdown('whois_batch', data)      # 不被当成斜体
+
+    def test_batch_mx_is_one_table(self, tmp_path):
+        data = {'a.com': {'domain': 'a.com', 'provider': 'Zoho', 'records': [
+            {'preference': 20, 'exchange': 'mx2.a.com'}, {'preference': 10, 'exchange': 'mx1.a.com'}]}, 'b.com': {'_error': 'no MX'}}
+        self.check(tmp_path, 'mx_batch', data, 'a.com', 'Zoho', 'mx1.a.com (10), mx2.a.com (20)', 'b.com', 'no MX')
+        rows = list(csv.reader(io.StringIO(gt._to_csv('mx_batch', data))))[1:]
+        assert rows == [['a.com', 'mx2.a.com', '20', 'Zoho', ''], ['a.com', 'mx1.a.com', '10', 'Zoho', ''], ['b.com', '', '', '', 'no MX']]
 
 
 class TestRecordReports:
@@ -378,12 +389,12 @@ class TestHtmlLayout:
             return [(a.get('data-col'), a.get('data-copy')) for a, _ in Page(gt._to_html(prefix, data)).all('table')]
         gt.set_lang('en')
         assert column('username_alice', {'GitHub': 'https://github.com/alice'}) == [('1', 'Copy: Profile URL')]
-        assert column('mx_example.com', EVERY_COMMAND['mx_example.com']()) == [('1', 'Copy: Mail Server')]
+        assert column('mx_example.com', EVERY_COMMAND['mx_example.com']()) == [('0', 'Copy: Mail Server')]
         assert column('history_', EVERY_COMMAND['history_']()) == [(None, None)]
 
     def test_cells_carry_their_column_name_for_the_phone_layout(self):
         page = Page(gt._to_html('mx_example.com', EVERY_COMMAND['mx_example.com']()))
-        assert [a['data-l'] for a, _ in page.all('td')] == [gt.t('report.priority'), gt.t('report.mail_server')]
+        assert [a['data-l'] for a, _ in page.all('td')] == [gt.t('report.mail_server'), gt.t('report.priority')]
 
 
 # ====================================================================
@@ -497,16 +508,16 @@ class TestGraphLayout:
 # TXT / PDF
 # ====================================================================
 class TestTxtAlignment:
-    def test_title_box_is_straight_in_both_languages(self):
+    def test_title_is_underlined_to_its_own_width(self):
         for lang in ('zh', 'en'):
             gt.set_lang(lang)
-            box = gt._to_txt('ip_192.0.2.1', ip_data()).splitlines()[:4]
-            assert [gt.display_width(line) for line in box] == [70] * 4
+            title, line = gt._to_txt('ip_192.0.2.1', ip_data()).splitlines()[:2]
+            assert title == f"{gt.t('section.ip')}: 192.0.2.1" and line == '=' * gt.display_width(title)
 
     def test_columns_line_up_with_wide_characters(self):
         block = gt._TableBlock(['名称', 'b'], [[gt._Cell('中文'), gt._Cell('1')], [gt._Cell('ascii-x'), gt._Cell('2')]], (1, 1))
         lines = gt._txt_render_blocks([block])
-        assert lines == ['  名称     b', '  中文     1', '  ascii-x  2']
+        assert lines == ['  名称     b', '  ----------', '  中文     1', '  ascii-x  2']
 
     def test_line_breaks_inside_values_do_not_break_the_table(self):
         lines = gt._txt_render_blocks([gt._kv_block([('a', 'one\r\ntwo'), ('bb', True)])])
@@ -544,3 +555,142 @@ class TestPdf:
         data = subdomain_data(subdomains=[_sub('a.example.com', '192.0.2.1', status=200, title=evil, cname=evil), _sub(evil)])
         assert gt._to_pdf(f'subdomain_{evil}', data, str(tmp_path / 'r.pdf')) is None
         assert gt._to_pdf('whois_x', whois_data(registrar=evil, org=evil), str(tmp_path / 'r2.pdf')) is None
+
+
+# ====================================================================
+# 纯文本 / CSV / Markdown 的排版
+# ====================================================================
+class TestPlainTextLayout:
+    def test_long_columns_go_under_the_row(self):
+        """IP 和 CNAME 另起一行缩进,不把一行拉到两百多个字符。"""
+        ips = [f'2001:db8::{i:04x}' for i in range(12)]
+        sub = {'host': 'www.example.com', 'alive': True, 'a': ['192.0.2.1'], 'aaaa': ips, 'cname': 'edge.example.net',
+               'http_status': 200, 'title': 'Home', 'scheme': 'https'}
+        lines = gt._txt_render_blocks([gt._subdomain_table([sub])])
+        assert lines[2].split() == ['www.example.com', '200', 'Home']
+        assert lines[3].startswith('      ' + gt.t('subdomain.col_ip')) and lines[-1].split() == ['CNAME', 'edge.example.net']
+        assert max(map(gt.display_width, lines)) <= 100
+        joined = ' '.join(' '.join(lines).split())
+        assert all(ip in joined for ip in ips)
+        start = [gt.display_width(line[:line.index(value)]) for line, value in ((lines[3], '192.0.2.1'), (lines[4], '2001'))]
+        assert start[0] == start[1]                                            # 续行与第一行的值对齐
+
+    def test_long_values_wrap_aligned_with_the_first_line(self):
+        value = ', '.join(f'ns{i}.example-dns-provider.net' for i in range(8))
+        lines = gt._txt_render_blocks([gt._kv_block([('DNS', value)])])
+        assert len(lines) > 1 and {line.index('ns') for line in lines} == {len('  DNS: ')}
+        assert ' '.join(x.replace('DNS:', '').strip() for x in lines) == value
+
+    def test_name_lists_are_laid_out_in_columns(self):
+        names = [f'name{i:03}' for i in range(40)]
+        lines = gt._txt_names(names)
+        assert len(lines) < 10 and lines[0].split()[0] == 'name000' and lines[1].split()[0] == 'name001'     # 竖着往下读
+        assert sorted(' '.join(lines).split()) == names
+        assert gt._txt_names(['a', 'b']) == ['  a', '  b'] and gt._txt_names([]) == []
+
+    @pytest.mark.parametrize('prefix', EVERY_COMMAND)
+    def test_every_text_report_ends_with_who_made_it(self, prefix):
+        data = EVERY_COMMAND[prefix]()
+        assert gt._to_txt(prefix, data).splitlines()[-1].startswith(f'由 SpyEyes {gt.__version__} ')
+        assert gt._to_markdown(prefix, data).splitlines()[-1].startswith(f'_由 SpyEyes {gt.__version__} ')
+
+    def test_markdown_front_matter_survives_hostile_input(self):
+        text = gt._to_markdown('username_x', {'_error': 'e'}).replace('username_x', '')
+        assert text.splitlines()[0] == '---'
+        evil = 'a"\nowned: yes\u2028b<script>'
+        head = gt._to_markdown(f'ip_{evil}', {'country': 'X'}).split('\n---\n')[0].splitlines()
+        assert [line.split(':')[0] for line in head] == ['---', 'title', 'command', 'query', 'generated', 'tool']
+        assert '<script' not in '\n'.join(head)
+
+    def test_markdown_name_lists_can_be_copied_as_a_block(self):
+        md = gt._to_markdown('permute_x', {'name': 'x', 'permutations': ['a_b', 'c`d']})
+        assert '```text\na_b\nc\'d\n```' in md              # 反引号换掉,不会提前结束代码块
+
+
+class TestXmindMarks:
+    def test_bad_hosts_stand_out_in_the_outline(self, tmp_path):
+        subs = [{'host': f'h{code}.x.com', 'alive': True, 'a': ['192.0.2.1'], 'http_status': code} for code in (200, 301, 404, 503)]
+        xml = xmind_xml(tmp_path, 'subdomain_x.com', {'domain': 'x.com', 'subdomains': subs})
+        marks = re.findall(r'<title>h(\d+)\.x\.com</title><marker-refs><marker-ref marker-id="([^"]+)"', xml)
+        assert marks == [('200', 'task-done'), ('301', 'task-3quar'), ('404', 'flag-orange'), ('503', 'flag-red')]
+
+
+class TestCsvLayout:
+    def rows(self, prefix, data):
+        return list(csv.reader(io.StringIO(gt._to_csv(prefix, data))))
+
+    def test_batch_whois_is_one_row_per_domain(self):
+        rows = self.rows('whois_batch', {'a.com': whois_data(registrar='First'), 'b.com': {'_error': 'not found'}})
+        table = [dict(zip(rows[0], row)) for row in rows[1:]]
+        assert [r[gt.t('field.domain')] for r in table] == ['a.com', 'b.com']
+        assert table[0][gt.t('field.registrar')] == 'First' and table[0][gt.t('report.error')] == ''
+        assert table[1][gt.t('report.error')] == 'not found' and table[1][gt.t('field.registrar')] == ''
+        assert all(any(row[i] for row in rows[1:]) for i in range(len(rows[0])))     # 谁都没有的列不写
+
+    def test_subdomains_put_live_hosts_first(self):
+        data = {'domain': 'x.com', 'subdomains': [
+            {'host': 'a.x.com', 'alive': False}, {'host': 'b.x.com', 'alive': True, 'a': ['192.0.2.1'], 'http_status': 200}]}
+        rows = self.rows('subdomain_x.com', data)
+        assert rows[0][:4] == [gt.t('subdomain.col_host'), gt.t('subdomain.col_alive'), 'IPv4', 'IPv6']
+        assert [r[:3] for r in rows[1:]] == [['b.x.com', '是', '192.0.2.1'], ['a.x.com', '否', '']]
+
+    def test_records_use_the_same_labels_as_the_other_formats(self):
+        rows = self.rows('ip_192.0.2.1', ip_data())
+        assert rows[0] == [gt.t('report.section'), gt.t('report.field'), gt.t('report.value')]
+        assert [gt.t('ip.section_place'), gt.t('field.timezone')] in [r[:2] for r in rows]
+        assert not {'success', 'flag', 'borders', 'connection'} & {cell for row in rows for cell in row}
+
+    def test_negative_coordinates_stay_numbers(self):
+        assert gt._csv_safe(-121.89) == '-121.89' and gt._csv_safe('-1+2') == "'-1+2" and gt._csv_safe('-') == "'-"
+
+    def test_history_is_a_plain_table(self):
+        assert self.rows('history', [{'ts': '1', 'cmd': 'ip'}, {'ts': '2', 'cmd': 'mx'}]) == [['ts', 'cmd'], ['1', 'ip'], ['2', 'mx']]
+
+
+# ====================================================================
+# PDF 字体与分页
+# ====================================================================
+@pytest.mark.skipif(not gt.HAS_REPORTLAB, reason='reportlab 未安装')
+class TestPdfFontsAndPaging:
+    def test_a_long_table_starts_right_under_its_heading(self, tmp_path):
+        """回归:标题曾带着整张表跳到下一页,第一页几乎全白。"""
+        gt._import_reportlab()
+        styles = gt._rl_styles()
+        section = [gt._Heading('H'), gt._TableBlock(['a', 'b'], [[gt._Cell(f'row{i}'), gt._Cell('x')] for i in range(20)], (1, 1))]
+        doc = gt._rl_doc(str(tmp_path / 'a.pdf'), pagesize=gt._rl_a4)
+        seen = []
+        table_class = gt._rl_table
+        draw = table_class.drawOn
+        table_class.drawOn = lambda self, canv, *a, **k: (seen.append(canv.getPageNumber()), draw(self, canv, *a, **k))[1]
+        try:
+            doc.build(gt._pdf_render_blocks(section * 2, styles))
+        finally:
+            table_class.drawOn = draw
+        assert seen == [1, 1, 2]           # 第二张表从第一页剩下的地方开始,再续到第二页
+
+    def font(self, monkeypatch):
+        for regular, bold in self.system_fonts:
+            if os.path.isfile(regular[0]) and os.path.isfile(bold[0]):
+                monkeypatch.setattr(gt, '_PDF_SYSTEM_FONTS', ((regular, bold),))
+                return
+        pytest.skip('这台电脑没有可以嵌入的中文字体')
+
+    system_fonts = gt._PDF_SYSTEM_FONTS
+
+    def test_system_font_is_embedded_with_real_bold(self, monkeypatch, tmp_path):
+        self.font(monkeypatch)
+        assert gt._register_pdf_cjk_font() == 'SpyEyesCJK'
+        assert gt._pdf_para_text('邮箱 a', bold=True).startswith('<font name="SpyEyesCJK-Bold">邮箱')
+        assert gt._pdf_para_text('邮箱').count('<font') == 0
+        assert gt._pdf_para_text('📜🤖 Blurb') == '<font name="Helvetica">Blurb</font>'       # 字体里没有的字去掉,不画方框
+        assert gt._pdf_para_text('共 ') == '共<font name="Helvetica"> </font>'                 # 段与段之间的空格要留着
+        out = tmp_path / 'r.pdf'
+        assert gt._to_pdf('whois_example.com', whois_data(), str(out)) is None
+        assert b'/FontFile2' in out.read_bytes()
+
+    def test_broken_font_file_falls_back_to_the_built_in_one(self, monkeypatch, tmp_path):
+        bad = tmp_path / 'bad.ttf'
+        bad.write_bytes(b'not a font')
+        monkeypatch.setattr(gt, '_PDF_SYSTEM_FONTS', (((str(bad), 0), (str(bad), 0)),))
+        assert gt._register_pdf_cjk_font() == 'STSong-Light' and gt._PDF_FONT_BOLD == ''
+        assert gt._pdf_para_text('邮箱', bold=True) == '邮箱'

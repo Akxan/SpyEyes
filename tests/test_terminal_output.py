@@ -723,34 +723,32 @@ class TestPrintMx:
 
 class TestPrintEmail:
     def test_valid_with_mx_zh(self, capsys):
-        gt.print_email(email_data())
-        out = capsys.readouterr().out
-        assert ' ========== 邮箱有效性 ==========' in out.splitlines()
-        assert fields(out) == {'邮箱': 'a@example.com', '格式合法': '是',
-                               '域名': 'example.com', 'MX 有效': '是'}
-        assert '   → 优先级   10  mx1.example.com' in out.splitlines()
+        gt.print_email(email_data(kind='org', provider='Zoho Mail'))
+        lines = capsys.readouterr().out.splitlines()
+        assert ' ========== 邮箱有效性 ==========' in lines
+        assert ' 格式正确，域名可以收邮件。这个邮箱本身是否存在没有核实。' in lines
+        assert fields('\n'.join(lines)) == {'邮箱': 'a@example.com', '域名': 'example.com', '类型': '单位或自有域名', '邮件供应商': 'Zoho Mail'}
+        assert '  优先级   10  →  mx1.example.com' in lines
 
     def test_valid_with_mx_en(self, capsys):
         gt.set_lang('en')
-        gt.print_email(email_data())
+        gt.print_email(email_data())                 # 旧结果没有类型和供应商,不显示空行
         out = capsys.readouterr().out
         assert ' ========== Email Validity ==========' in out.splitlines()
-        assert fields(out) == {'Email': 'a@example.com', 'Format valid': 'Yes',
-                               'Domain': 'example.com', 'MX valid': 'Yes'}
-        assert '   → Priority   10  mx1.example.com' in out.splitlines()
+        assert fields(out) == {'Email': 'a@example.com', 'Domain': 'example.com'}
+        assert '  Priority   10  →  mx1.example.com' in out.splitlines()
 
     def test_bad_syntax_stops_after_the_error(self, capsys):
         gt.print_email({'email': 'not-an-email', 'syntax_valid': False, '_error': '邮箱格式不合法'})
         out = capsys.readouterr().out
-        assert fields(out) == {'邮箱': 'not-an-email', '格式合法': '否'}
+        assert fields(out) == {'邮箱': 'not-an-email'}
         assert ' 邮箱格式不合法' in out.splitlines()
 
     def test_mx_failure_shows_friendly_message_not_the_enum(self, capsys):
         gt.print_email(email_data(mx_valid=False, mx_records=None, mx_error='nxdomain',
                                   mx_error_msg='域名不存在'))
         out = capsys.readouterr().out
-        assert fields(out)['MX 有效'] == '否'
-        assert ' 域名不存在' in out.splitlines()
+        assert ' 域名不存在' in out.splitlines() and gt.t('email.ok') not in out
         assert 'nxdomain' not in out and '→' not in out
 
     def test_mx_failure_falls_back_to_enum_when_no_message(self, capsys):
@@ -766,21 +764,21 @@ class TestPrintDomainEmails:
         lines = out.splitlines()
         assert ' ========== 域名邮箱枚举 ==========' in lines
         assert ' 域名邮箱:example.com' in lines
-        assert ' 共找到 4 个邮箱(爬取 12 页 · sitemap:✓)' in lines
-        assert ' bing=1, crawl=1, crtsh=1, pattern=2, whois=1' in lines
-        passive = block(out, '来自被动数据源')
-        crawl = block(out, '来自深度爬取')
-        pattern = block(out, '来自模式生成')
-        assert passive[0] == ' ┌─ 来自被动数据源(crt.sh / WHOIS / 搜索引擎 / Wayback / GitHub) (2) ─'
-        assert crawl[0] == ' ┌─ 来自深度爬取 (1) ─'
-        assert pattern[0] == ' ┌─ 来自模式生成(未验证的猜测) (1) ─'
+        assert ' 共找到 4 个邮箱 · 爬取 12 页' in lines
+        assert ' 按姓名猜测 2 · crt.sh 1 · WHOIS 1 · 网页爬取 1 · Bing 1' in lines       # 多的在前
+        passive = block(out, '在公开数据源里找到')
+        crawl = block(out, '在网页上找到')
+        pattern = block(out, '按姓名猜测（')
+        assert passive[0] == ' ┌─ 在公开数据源里找到 (2) ─'
+        assert crawl[0] == ' ┌─ 在网页上找到 (1) ─'
+        assert pattern[0] == ' ┌─ 按姓名猜测（没有验证） (1) ─'
         # 被搜索引擎佐证过的模式邮箱(jane)归到被动源,而不是「未验证的猜测」
         assert [line.split()[3] for line in passive[1:]] == ['ceo@example.com', 'jane@example.com']
         assert [line.split()[3] for line in pattern[1:]] == ['john.doe@example.com']
-        assert passive[1] == f" [ + ] {col('ceo@example.com', 45)} (crtsh,whois) [✓ 已验证]"
-        assert passive[2] == f" [ + ] {col('jane@example.com', 45)} (bing,pattern)"
+        assert passive[1] == f" [ + ] {col('ceo@example.com', 45)} (crt.sh, WHOIS) [✓ 已验证]"
+        assert passive[2] == f" [ + ] {col('jane@example.com', 45)} (Bing, 按姓名猜测)"
         # 验证失败:原因截断到 30 个字符;后面跟首次出现的页面
-        assert crawl[1] == (f" [ + ] {col('sales@example.com', 45)} (crawl)"
+        assert crawl[1] == (f" [ + ] {col('sales@example.com', 45)} (网页爬取)"
                             ' [✗ 550-5.1.1-user-unknown-in-virt]  https://example.com/contact')
 
     def test_groups_and_summary_en(self, capsys):
@@ -790,11 +788,10 @@ class TestPrintDomainEmails:
         lines = out.splitlines()
         assert ' ========== Domain Email Enumeration ==========' in lines
         assert ' Domain emails: example.com' in lines
-        assert ' 4 emails found (12 pages crawled · sitemap: ✓)' in lines
-        assert block(out, 'From passive sources')[0] == (
-            ' ┌─ From passive sources (crt.sh / WHOIS / search engines / Wayback / GitHub) (2) ─')
-        assert block(out, 'From deep crawl')[0] == ' ┌─ From deep crawl (1) ─'
-        assert block(out, 'From pattern generation')[0] == ' ┌─ From pattern generation (UNVERIFIED guesses) (1) ─'
+        assert ' 4 emails found · 12 pages crawled' in lines
+        assert block(out, 'Found in public sources')[0] == ' ┌─ Found in public sources (2) ─'
+        assert block(out, 'Found on web pages')[0] == ' ┌─ Found on web pages (1) ─'
+        assert block(out, '┌─ Guessed from names')[0] == ' ┌─ Guessed from names (not verified) (1) ─'
         assert line_with(out, 'ceo@example.com').endswith('[✓ verified]')
 
     @pytest.mark.parametrize('lang, expected', [('zh', ' 未发现邮箱'), ('en', ' No emails found')])
@@ -805,12 +802,11 @@ class TestPrintDomainEmails:
         out = capsys.readouterr().out
         assert expected in out.splitlines()
         assert '┌─' not in out
-        assert 'sitemap:✗' in out or 'sitemap: ✗' in out
 
     def test_missing_stats_and_emails_default_to_zero(self, capsys):
         gt.print_domain_emails({'domain': 'example.com', 'emails': None, '_stats': None})
         lines = capsys.readouterr().out.splitlines()
-        assert ' 共找到 0 个邮箱(爬取 0 页 · sitemap:✗)' in lines
+        assert ' 共找到 0 个邮箱 · 爬取 0 页' in lines
         assert ' 未发现邮箱' in lines
 
     def test_only_non_empty_groups_are_printed(self, capsys):
@@ -818,7 +814,7 @@ class TestPrintDomainEmails:
         data['emails'] = [e for e in data['emails'] if e['sources'] == ['crawl']]
         gt.print_domain_emails(data)
         out = capsys.readouterr().out
-        assert [line for line in out.splitlines() if '┌─' in line] == [' ┌─ 来自深度爬取 (1) ─']
+        assert [line for line in out.splitlines() if '┌─' in line] == [' ┌─ 在网页上找到 (1) ─']
 
     def test_long_page_url_is_truncated_to_60_chars(self, capsys):
         url = 'https://example.com/' + 'a' * 100
@@ -925,13 +921,13 @@ class TestPrintSubdomains:
         assert ' 子域名枚举：example.com' in lines
         # 「来自 N 个数据源」只数有产出的源(crtsh、hackertarget)
         assert ' 共发现 4 个 · 活跃 3 个 · 来自 2 个数据源' in lines
-        assert ' 数据源：✓ crtsh: 3 · ✓ hackertarget: 2 · ○ otx: 0 · ✗ wayback (错误)' in lines
+        assert ' 数据源：✓ crt.sh: 3 · ✓ HackerTarget: 2 · ○ AlienVault OTX: 0 · ✗ Wayback Machine (错误)' in lines
         assert '通配符' not in out
         assert block(out, '活跃子域') == [
             ' ┌─ 活跃子域 (3) ─',
-            f" [ + ] {col('www.example.com', 40)} {col('93.184.216.34, 2606:2800::1', 30)}  HTTP 200  Example Domain",
-            f" [ + ] {col('api.example.com', 40)} {col('edge.cdn.net', 30)}  HTTP 403",
-            f" [ + ] {col('vpn.example.com', 40)} {col('10.0.0.1', 30)}  HTTP -",
+            f" [ + ] {col('www.example.com', 40)} {col('93.184.216.34 (+1)', 28)}  HTTP 200  Example Domain",
+            f" [ + ] {col('api.example.com', 40)} {col('edge.cdn.net', 28)}  HTTP 403",
+            f" [ + ] {col('vpn.example.com', 40)} {col('10.0.0.1', 28)}  HTTP -",
         ]
         assert block(out, '不可达') == [' ┌─ 不可达 / 未解析子域 (1) ─', ' [ - ] old.example.com']
 
@@ -943,7 +939,7 @@ class TestPrintSubdomains:
         assert ' ========== Subdomain Enumeration ==========' in lines
         assert ' Subdomain enumeration: example.com' in lines
         assert ' 4 discovered · 3 alive · 2 sources' in lines
-        assert ' Sources: ✓ crtsh: 3 · ✓ hackertarget: 2 · ○ otx: 0 · ✗ wayback (error)' in lines
+        assert ' Sources: ✓ crt.sh: 3 · ✓ HackerTarget: 2 · ○ AlienVault OTX: 0 · ✗ Wayback Machine (error)' in lines
         assert ' ┌─ Alive subdomains (3) ─' in lines
         assert ' ┌─ Dead / unresolved subdomains (1) ─' in lines
 
@@ -967,7 +963,7 @@ class TestPrintSubdomains:
         out = capsys.readouterr().out
         assert expected in out.splitlines()
         assert '┌─' not in out
-        assert '○ crtsh: 0' in out            # 源都返回 0 时也要让用户看到查过哪些源
+        assert '○ crt.sh: 0' in out            # 源都返回 0 时也要让用户看到查过哪些源
 
     def test_missing_keys_default_to_zero_and_hide_breakdown(self, capsys):
         gt.print_subdomains({'domain': 'example.com', 'subdomains': None, 'sources': None, '_stats': None})
@@ -985,7 +981,7 @@ class TestPrintSubdomains:
         gt.print_subdomains({'domain': 'example.com', '_stats': {'total': 1, 'alive': 1},
                              'subdomains': [{'host': 'odd.example.com', 'alive': True}]})
         assert line_with(capsys.readouterr().out, 'odd.example.com') == (
-            f" [ + ] {col('odd.example.com', 40)} {col('?', 30)}  HTTP -")
+            f" [ + ] {col('odd.example.com', 40)} {col('?', 28)}  HTTP -")
 
     def test_long_title_is_truncated_to_60_chars(self, capsys):
         title = 'T' * 80
@@ -1002,11 +998,9 @@ class TestPrintSubdomains:
 
 
 class TestPrintInvestigate:
-    SECTIONS_ZH = ['I. WHOIS 注册信息', 'II. MX 邮件服务器', 'III. 子域名枚举',
-                   'IV. IP 富化 (子域 → IP)', 'V. 域名邮箱', 'VI. 用户名足迹 (邮箱 → 平台)']
-    SECTIONS_EN = ['I. WHOIS Registration', 'II. MX (Mail Servers)', 'III. Subdomain Enumeration',
-                   'IV. IP Enrichment (subdomain → IP)', 'V. Domain Emails',
-                   'VI. Username Footprint (email → platforms)']
+    SECTIONS_ZH = ['域名注册信息', '邮件服务器', '子域名', '服务器归属', '域名邮箱', '邮箱用户名在其它网站的账号']
+    SECTIONS_EN = ['Domain registration', 'Mail servers', 'Subdomains', 'Who hosts the servers', 'Domain emails',
+                   'Accounts with the same username']
 
     def test_full_report_zh(self, capsys):
         gt.print_investigate(investigate_data())
@@ -1015,27 +1009,27 @@ class TestPrintInvestigate:
         assert ' ========== 综合调查 ==========' in lines
         assert ' 综合调查报告: example.com' in lines
         assert ' 任务: 4 成功 · 0 失败 · 接力: 2 完成 · 耗时: 12.34s' in lines
-        assert '预算' not in out and '截断' not in out
+        assert '预算' not in out and '名额' not in out
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_ZH]
-        assert block(out, 'I. WHOIS')[1:] == [
+        assert block(out, '─ 域名注册信息 ─')[1:] == [
             '   注册商: Example Registrar', '   负责人: (未公开)', '   注册组织: -', '   邮箱: abuse@example.com',
             '   创建日期: 1995-08-14', '   到期日期: -', '   DNS 服务器: a.ns.example, b.ns.example']
-        assert block(out, 'II. MX')[1:] == ['   [ + ]   10  mx1.example.com']
-        assert block(out, 'III. ')[1:] == [
+        assert block(out, '─ 邮件服务器 ─')[1:] == ['   [ + ]   10  mx1.example.com']
+        assert block(out, '─ 子域名 ─')[1:] == [
             '   2 个活子域 / 3 个候选',
             f"   [ + ] {col('www.example.com', 35)} 93.184.216.34",
             f"   [ + ] {col('cdn.example.com', 35)} edge.cdn.net",
         ]
-        assert block(out, 'IV. ')[1:] == [
-            f"   [ + ] {col('93.184.216.34', 18)} {col('United States', 15)} Edgecast Inc.",
+        assert block(out, '─ 服务器归属 ─')[1:] == [
+            f"   [ + ] {col('93.184.216.34', 18)} {col('United States', 24)} Edgecast Inc.",
             '   ✗ 10.0.0.1: reserved range',
         ]
-        assert block(out, '─ V. ')[1:] == [
+        assert block(out, '─ 域名邮箱 ─')[1:] == [
             '   抓取到 1 个邮箱 (共爬取 8 页)',
-            f"   [ + ] {col('john.doe@example.com', 45)} (crawl,github)",
+            f"   [ + ] {col('john.doe@example.com', 45)} (网页爬取, GitHub)",
         ]
         # 只列命中的平台:GitLab=None 与内部的 _statuses 都不该出现
-        assert block(out, 'VI. ')[1:] == [
+        assert block(out, '─ 邮箱用户名')[1:] == [
             f"   [ + ] {col('john.doe@example.com', 35)} (john.doe) → 命中 1 个",
             '     GitHub: https://github.com/john.doe',
             '   ✗ bob@example.com (bob): scan blew up',
@@ -1062,12 +1056,12 @@ class TestPrintInvestigate:
         data['pivots'] = {'ips': {}, 'users': {}}
         gt.print_investigate(data)
         out = capsys.readouterr().out
-        assert block(out, 'I. WHOIS')[1:] == ['   ✗ whois-down']
-        assert block(out, 'II. MX')[1:] == ['   ✗ mx-down']
-        assert block(out, 'III. ')[1:] == ['   ✗ sub-down']
-        assert block(out, 'IV. ')[1:] == ['   (无数据)']
-        assert block(out, '─ V. ')[1:] == ['   ✗ mail-down']
-        assert block(out, 'VI. ')[1:] == ['   (无数据)']
+        assert block(out, '─ 域名注册信息 ─')[1:] == ['   ✗ whois-down']
+        assert block(out, '─ 邮件服务器 ─')[1:] == ['   ✗ mx-down']
+        assert block(out, '─ 子域名 ─')[1:] == ['   ✗ sub-down']
+        assert block(out, '─ 服务器归属 ─')[1:] == ['   (无数据)']
+        assert block(out, '─ 域名邮箱 ─')[1:] == ['   ✗ mail-down']
+        assert block(out, '─ 邮箱用户名')[1:] == ['   (无数据)']
 
     def test_empty_report_still_prints_all_six_sections(self, capsys):
         gt.set_lang('en')
@@ -1076,7 +1070,7 @@ class TestPrintInvestigate:
         lines = out.splitlines()
         assert ' Tasks: 0 done · 0 failed · Pivots: 0 done · Elapsed: 0s' in lines
         assert [line for line in lines if '┌─' in line] == [f' ┌─ {s} ─' for s in self.SECTIONS_EN]
-        assert block(out, 'I. WHOIS')[1:] == ['   Registrar: -', '   Organization: -', '   Emails: -',
+        assert block(out, '─ Domain registration ─')[1:] == ['   Registrar: -', '   Organization: -', '   Emails: -',
                                               '   Created: -', '   Expires: -', '   Name Servers: -']
         assert lines.count('   (no data)') == 2
         assert '   0 alive / 0 total' in lines
@@ -1094,8 +1088,8 @@ class TestPrintInvestigate:
         assert expected in capsys.readouterr().out.splitlines()
 
     @pytest.mark.parametrize('lang, expected', [
-        ('zh', ' 触发上限截断: 跳过了 7 个 IP 和 2 个邮箱 (用 --max-pivot-* 提升)'),
-        ('en', ' Truncated by cap: 7 IPs and 2 emails skipped (use --max-pivot-* to raise)'),
+        ('zh', ' 名额用完：还有 7 个 IP、2 个邮箱没有继续查（可用 --max-pivot-ips / --max-pivot-emails 调大）'),
+        ('en', ' Limit reached: 7 more IP(s) and 2 more mailbox(es) were not followed up (raise --max-pivot-ips / --max-pivot-emails)'),
     ])
     def test_truncation_notice(self, capsys, lang, expected):
         gt.set_lang(lang)
@@ -1114,7 +1108,7 @@ class TestPrintInvestigate:
             'local_part': 'max', 'result': {f'Site{i}': f'https://s{i}.test/max' for i in range(7)}}}
         gt.print_investigate(data)
         out = capsys.readouterr().out
-        subs, emails, users = block(out, 'III. '), block(out, '─ V. '), block(out, 'VI. ')
+        subs, emails, users = block(out, '─ 子域名 ─'), block(out, '─ 域名邮箱 ─'), block(out, '─ 邮箱用户名')
         assert len([line for line in subs if '[ + ]' in line]) == 20
         assert 'h19.example.com' in subs[-2] and subs[-1] == '   ... 另有 3 个'
         assert len([line for line in emails if '[ + ]' in line]) == 15
@@ -1128,7 +1122,7 @@ class TestPrintInvestigate:
                                   'name_servers': 'ns.single.example',
                                   'emails': ['a@example.com', 'b@example.com']}
         gt.print_investigate(data)
-        assert block(capsys.readouterr().out, 'I. WHOIS')[1:] == [
+        assert block(capsys.readouterr().out, '─ 域名注册信息 ─')[1:] == [
             '   注册商: -', '   注册组织: -', '   邮箱: a@example.com, b@example.com',
             '   创建日期: -', '   到期日期: -', '   DNS 服务器: ns.single.example']
 
@@ -1136,7 +1130,7 @@ class TestPrintInvestigate:
         data = investigate_data()
         data['tasks']['whois'] = {'_error': 'whois-down', 'dns_provider': 'Cloudflare', 'name_servers': ['a.ns.example']}
         gt.print_investigate(data)
-        assert block(capsys.readouterr().out, 'I. WHOIS')[1:] == [
+        assert block(capsys.readouterr().out, '─ 域名注册信息 ─')[1:] == [
             '   ✗ whois-down', '   DNS 服务器: a.ns.example', '   DNS 供应商: Cloudflare']
 
     def test_malformed_user_pivot_entries_are_skipped(self, capsys):
@@ -1144,7 +1138,7 @@ class TestPrintInvestigate:
         data['pivots']['users'] = {'ghost@example.com': None,
                                    'max@example.com': {'local_part': 'max', 'result': None}}
         gt.print_investigate(data)
-        assert block(capsys.readouterr().out, 'VI. ')[1:] == [
+        assert block(capsys.readouterr().out, '─ 邮箱用户名')[1:] == [
             f"   [ + ] {col('max@example.com', 35)} (max) → 命中 0 个"]
 
     def test_ip_pivot_falls_back_to_top_level_org(self, capsys):
@@ -1152,9 +1146,9 @@ class TestPrintInvestigate:
         data['pivots']['ips'] = {'192.0.2.1': {'country': None, 'org': 'Flat Org'},
                                  '192.0.2.2': {'country': 'Japan', 'connection': {'org': None}}}
         gt.print_investigate(data)
-        assert block(capsys.readouterr().out, 'IV. ')[1:] == [
-            f"   [ + ] {col('192.0.2.1', 18)} {col('-', 15)} Flat Org",
-            f"   [ + ] {col('192.0.2.2', 18)} {col('Japan', 15)} -",
+        assert block(capsys.readouterr().out, '─ 服务器归属 ─')[1:] == [
+            f"   [ + ] {col('192.0.2.1', 18)} {col('-', 24)} Flat Org",
+            f"   [ + ] {col('192.0.2.2', 18)} {col('Japan', 24)} -",
         ]
 
     @pytest.mark.parametrize('lang, expected', [('zh', ' 查询失败：仅支持域名'), ('en', ' Query failed: 仅支持域名')])
@@ -1675,7 +1669,7 @@ class TestHandleChoiceSimpleQueries:
         feed('a@example.com', '2')
         gt.handle_choice(7)
         assert validate.calls == [(('a@example.com',), {})]
-        assert fields(capsys.readouterr().out)['MX 有效'] == '是'
+        assert ' ' + gt.t('email.ok') in capsys.readouterr().out.splitlines()
 
     @pytest.mark.parametrize('choice, core, result, answer, filename, saved', [
         (1, 'track_ip', {'country': 'US'}, '8.8.8.8', r'ip_8\.8\.8\.8_', {'country': 'US'}),
@@ -1905,7 +1899,7 @@ class TestHandleChoiceDomainEmails:
         assert '爬取深度?' in prompts[2]
         assert '从姓名生成模式邮箱?' in prompts[3]
         assert '是否做 SMTP 验证' in prompts[4]
-        assert ' 共找到 4 个邮箱(爬取 12 页 · sitemap:✓)' in capsys.readouterr().out.splitlines()
+        assert ' 共找到 4 个邮箱 · 爬取 12 页' in capsys.readouterr().out.splitlines()
 
     def test_everything_switched(self, feed, fake):
         kwargs, _ = self.run(feed, fake, '2', '2', ' John Doe,Jane Roe ', '1')
@@ -2268,7 +2262,7 @@ class TestRunCliHumanOutput:
         validate = fake('email_validate', email_data())
         assert gt.run_cli(cli('email', 'a@example.com')) == 0
         assert validate.calls == [(('a@example.com',), {})]
-        assert '   → 优先级   10  mx1.example.com' in capsys.readouterr().out.splitlines()
+        assert '  优先级   10  →  mx1.example.com' in capsys.readouterr().out.splitlines()
         assert self.last_history() == {'cmd': 'email', 'query': 'a@example.com',
                                        'address': 'a@example.com', 'mx_valid': True}
 
@@ -2329,7 +2323,7 @@ class TestRunCliHumanOutput:
             'crawl': True, 'include_subdomains': True, 'max_pages': 200, 'max_depth': 5,
             'obey_robots': True, 'guess_names': None, 'verify_smtp': False, 'show_progress': True})]
         out = capsys.readouterr().out
-        assert ' 共找到 4 个邮箱(爬取 12 页 · sitemap:✓)' in out.splitlines()
+        assert ' 共找到 4 个邮箱 · 爬取 12 页' in out.splitlines()
         assert line_with(out, 'ceo@example.com').endswith('[✓ 已验证]')
         assert self.last_history() == {'cmd': 'domain-emails', 'query': 'example.com', 'domain': 'example.com',
                                        'total': 4, 'pages_crawled': 12, 'verified': 1}

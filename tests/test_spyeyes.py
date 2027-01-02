@@ -4718,8 +4718,11 @@ class TestDomainEmailsReports:
 
     def test_txt(self, sample):
         txt = gt._to_txt('domain-emails_example.com', sample)
-        assert 'admin@example.com' in txt
-        assert '[verified]' in txt or '[unverified]' in txt
+        marks = {e['address']: {True: '✓', False: '✗', None: ''}[e.get('verified')] for e in sample['emails']}
+        assert 'admin@example.com' in marks and len(set(marks.values())) > 1
+        for address, mark in marks.items():
+            line = next(x for x in txt.splitlines() if address in x)
+            assert ('✓' in line, '✗' in line) == (mark == '✓', mark == '✗')
 
     def test_csv(self, sample):
         csv = gt._to_csv('domain-emails_example.com', sample)
@@ -6360,7 +6363,7 @@ class TestInteractiveSaveHonoursChosenFormat:
         """用户自己写了别的报告后缀 → 以文件名为准。"""
         (written,) = self._save(monkeypatch, tmp_path, str(tmp_path / 'r.txt'))
         assert written.name == 'r.txt'
-        assert written.read_text(encoding='utf-8').startswith('╔')        # TXT 报告的边框
+        assert written.read_text(encoding='utf-8').splitlines()[1].startswith('===')        # TXT 报告的标题线
 
 
 class TestPlatformUrlDedup:

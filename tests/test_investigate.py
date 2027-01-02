@@ -52,18 +52,20 @@ class TestPersonalEmailScore:
         assert gt._personal_email_score('info') == 0
         assert gt._personal_email_score('admin') == 0
 
-    def test_role_variant_one(self):
-        assert gt._personal_email_score('noreply-john') == 1
-        assert gt._personal_email_score('info.dept') == 1
+    def test_mailing_lists_and_departments_are_not_people(self):
+        """回归:`python-dev`、`psf-donations` 曾因为「带分隔符」得最高分,占掉全部名额。"""
+        for local in ('noreply-john', 'info.dept', 'psf-donations', 'conduct-wg', 'sssc-sig', 'docs', 'security-announce', 'username'):
+            assert gt._personal_email_score(local) == 0, local
+        assert gt._personal_email_score('python-madrid', 'python.org') == 0       # 带着自家域名的也是列表
+        assert gt._personal_email_score('python.smith', 'example.com') == 3
 
     def test_dotted_personal_three(self):
         assert gt._personal_email_score('john.doe') == 3
         assert gt._personal_email_score('first_last') == 3
 
-    def test_plain_username_two(self):
-        assert gt._personal_email_score('torvalds') == 2
-        # zhangsan is 8 chars, no dot → score 2 (looks like a username)
-        assert gt._personal_email_score('zhangsan') == 2
+    def test_distinctive_names_score_higher_than_short_ones(self):
+        """短名字(stan)到处都有人用,查了也看不出是谁。"""
+        assert [gt._personal_email_score(x) for x in ('bob', 'stan', 'alice', 'torvalds', 'kumaraditya', 'alice7')] == [1, 1, 2, 3, 3, 3]
 
     def test_short_one(self):
         assert gt._personal_email_score('xx') == 1
@@ -276,12 +278,13 @@ class TestInvestigateReports:
         assert 'example.com' in txt
         assert 'admin@example.com' in txt
 
-    def test_csv_renders_wide_format(self, sample_data):
-        csv = gt._to_csv('investigate_example.com', sample_data)
-        assert 'section,kind,key,value' in csv
-        assert 'whois,field,registrar,X' in csv
-        assert 'mx,record,10,mx.example.com' in csv
-        assert 'ip_pivot,enriched,1.1.1.1' in csv
+    def test_csv_lists_every_section_row_by_row(self, sample_data):
+        gt.set_lang('en')
+        lines = gt._to_csv('investigate_example.com', sample_data).splitlines()
+        assert lines[0] == 'Section,Item,Field,Value'
+        assert 'Domain registration,,Registrar,X' in lines
+        assert 'Mail servers,mx.example.com,Priority,10' in lines
+        assert any(line.startswith('Who hosts the servers,1.1.1.1,Country,') for line in lines)
 
     def test_csv_injection_safe(self, sample_data):
         # CSV injection — formula-prefixed registrar should be defanged with leading '
@@ -291,7 +294,7 @@ class TestInvestigateReports:
         import csv as csv_mod
         import io
         cells = [row[3] for row in csv_mod.reader(io.StringIO(text))
-                 if row[:3] == ['whois', 'field', 'registrar']]
+                 if row[2] == gt.t('field.registrar')]
         assert cells == ["'=cmd|\"calc\""]
 
     def test_error_data_renders(self):
@@ -385,3 +388,16 @@ class TestInvestigateCli:
         gt.run_cli(args)
         entries = gt.read_history(limit=10)
         assert any(e.get('cmd') == 'investigate' for e in entries)
+
+
+def test_busiest_servers_are_looked_up_first(monkeypatch):
+    """名额有限时先查承载子域名最多的 IP,而不是按字符串顺序。"""
+    hosts = [('a', '10.0.0.1'), ('b', '9.9.9.9'), ('c', '9.9.9.9'), ('d', '8.8.8.8')]
+    monkeypatch.setattr(gt, 'whois_lookup', lambda d: {})
+    monkeypatch.setattr(gt, 'mx_lookup', lambda d: {})
+    monkeypatch.setattr(gt, 'enumerate_domain_emails', lambda d, **k: {'emails': []})
+    monkeypatch.setattr(gt, 'enumerate_subdomains', lambda d, **k: {
+        'subdomains': [{'host': f'{h}.x.com', 'alive': True, 'a': [ip]} for h, ip in hosts]})
+    monkeypatch.setattr(gt, 'track_ip', lambda ip: {'ip': ip})
+    data = gt.do_investigate('x.com', max_pivot_ips=1, show_progress=False)
+    assert list(data['pivots']['ips']) == ['9.9.9.9'] and data['_stats']['truncated']['ips'] == 2

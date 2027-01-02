@@ -164,7 +164,8 @@ class TestSourceFailureReasons:
                            'skipped': {'subfinder': 'not_installed'}}}
         gt.set_lang('zh')
         assert gt._format_source_breakdown(data) == (
-            '✗ certspotter (被限流或配额用完) · ✓ crtsh: 3 · ○ otx: 0 · – subfinder (未安装) · ✗ wayback (HTTP 503)')
+            '✗ Cert Spotter (被限流或配额用完) · ✓ crt.sh: 3 · ○ AlienVault OTX: 0 · – subfinder (未安装) · '
+            '✗ Wayback Machine (HTTP 503)')
 
     def test_domain_emails_lists_failed_sources(self, monkeypatch, capsys):
         for name in gt.DOMAIN_EMAIL_SOURCES:
@@ -174,7 +175,7 @@ class TestSourceFailureReasons:
         assert data['_stats']['errors'] == {'ddg': 'blocked'}
         gt.set_lang('en')
         gt.print_domain_emails(data)
-        assert 'Sources that could not be queried: ddg (blocked by a bot check)' in capsys.readouterr().out
+        assert 'Sources that could not be queried: DuckDuckGo (blocked by a bot check)' in capsys.readouterr().out
 
 
 # ====================================================================
@@ -413,7 +414,7 @@ class TestInvestigateBlocks:
                 'whois', 'mx', 'subdomain', 'ip_pivot', 'emails', 'user_pivot')), 'jane@example.com (jane)']
         texts = self.texts(blocks)
         for expected in ('Reg <Inc>', 'no MX', 'h199.example.com', 'AS13335', 'Cloudflare', 'jane@example.com',
-                         'https://p1.test/jane', 'Sources that could not be queried: ddg (blocked by a bot check)'):
+                         'https://p1.test/jane', 'Sources that could not be queried: DuckDuckGo (blocked by a bot check)'):
             assert expected in texts
         assert '_statuses' not in texts
 

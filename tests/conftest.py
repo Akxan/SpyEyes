@@ -103,6 +103,11 @@ def reset_global_state(tmp_path, monkeypatch):
     # 单个测试需要测 update logic 时,显式 monkeypatch.delenv 'SPYEYES_NO_UPDATE_CHECK'。
     monkeypatch.setenv('SPYEYES_NO_UPDATE_CHECK', '1')
 
+    # PDF 字体固定用 reportlab 内置的:系统字体因电脑而异。要测嵌入字体的用例自己放开。
+    monkeypatch.setattr(gt, '_PDF_SYSTEM_FONTS', ())
+    for name, value in (('_PDF_FONT', None), ('_PDF_FONT_BOLD', ''), ('_PDF_GLYPHS', None)):
+        monkeypatch.setattr(gt, name, value)
+
     try:
         yield
     finally:
